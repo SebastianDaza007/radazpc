@@ -5,6 +5,7 @@ import Contact from "@/components/Contact";
 import Faq from "@/components/Faq";
 import Footer from "@/components/Footer";
 import Hero from "@/components/Hero";
+import LatestPosts from "@/components/LatestPosts";
 import Quote from "@/components/Quote";
 import { QuoteProvider } from "@/components/QuoteProvider";
 import Services from "@/components/Services";
@@ -22,6 +23,7 @@ async function Sections() {
       <Quote />
       <Branches />
       <About />
+      <LatestPosts />
       <Faq catalog={catalog} />
       <Contact />
     </QuoteProvider>

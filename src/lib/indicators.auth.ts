@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 
 export const AUTH_COOKIE = "radaz_admin";
 export const SESSION_SECONDS = 8 * 60 * 60;
+const CLOCK_SKEW_SECONDS = 60;
 const PBKDF2_ITERATIONS = 100_000;
 const MIN_PBKDF2_ITERATIONS = 10_000;
 const MAX_PBKDF2_ITERATIONS = 100_000;
@@ -45,9 +46,13 @@ export function adminPathMatches(candidate: string): boolean {
   return timingSafeEqual(digest(candidate), digest(process.env.ADMIN_PATH!.trim()));
 }
 
+function configuredUsername(): string {
+  return process.env.ADMIN_USERNAME?.trim() ?? "";
+}
+
 export function authConfigured(): boolean {
   return Boolean(
-    process.env.ADMIN_USERNAME?.trim() &&
+    configuredUsername() &&
       parseHash(process.env.ADMIN_PASSWORD_HASH) &&
       (process.env.ADMIN_SESSION_SECRET?.length ?? 0) >= 64,
   );
@@ -62,11 +67,13 @@ export async function passwordMatches(candidate: string): Promise<boolean> {
 
 export function usernameMatches(candidate: string): boolean {
   const digest = (value: string) => createHash("sha256").update(value).digest();
-  return authConfigured() && timingSafeEqual(digest(candidate), digest(process.env.ADMIN_USERNAME!));
+  return authConfigured() && timingSafeEqual(digest(candidate.trim()), digest(configuredUsername()));
 }
 
 function credentialsVersion(): string {
-  return createHash("sha256").update(`${process.env.ADMIN_USERNAME}:${process.env.ADMIN_PASSWORD_HASH}`).digest("hex");
+  return createHmac("sha256", process.env.ADMIN_SESSION_SECRET!)
+    .update(`${configuredUsername()}:${process.env.ADMIN_PASSWORD_HASH}`)
+    .digest("hex");
 }
 
 function sign(payload: string): string {
@@ -76,7 +83,7 @@ function sign(payload: string): string {
 export function sessionToken(now = Date.now()): string {
   if (!authConfigured()) throw new Error("Acceso de administradores sin configurar");
   const payload = Buffer.from(JSON.stringify({
-    user: process.env.ADMIN_USERNAME, exp: Math.floor(now / 1000) + SESSION_SECONDS,
+    user: configuredUsername(), exp: Math.floor(now / 1000) + SESSION_SECONDS,
     nonce: randomBytes(16).toString("hex"), version: credentialsVersion(),
   })).toString("base64url");
   return `${payload}.${sign(payload)}`;
@@ -93,7 +100,7 @@ export function tokenMatches(token: string | undefined, now = Date.now()): boole
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return false;
     const session = JSON.parse(Buffer.from(payload, "base64url").toString());
     const seconds = Math.floor(now / 1000);
-    return session.user === process.env.ADMIN_USERNAME && session.version === credentialsVersion() &&
-      Number.isInteger(session.exp) && session.exp > seconds && session.exp <= seconds + SESSION_SECONDS;
+    return session.user === configuredUsername() && session.version === credentialsVersion() &&
+      Number.isInteger(session.exp) && session.exp > seconds && session.exp <= seconds + SESSION_SECONDS + CLOCK_SKEW_SECONDS;
   } catch { return false; }
 }

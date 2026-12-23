@@ -74,10 +74,14 @@ function cacheBucket(): { bucket: string; prefix: string } {
   return { bucket: binding.bucket_name, prefix: process.env.NEXT_INC_CACHE_R2_PREFIX || "incremental-cache" };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 // OpenNext en Windows puede colgarse al poblar la caché R2 con workerd remoto.
 // Subimos los archivos con `wrangler r2 object put`, calculando las mismas claves que
 // usa @opennextjs/cloudflare (computeCacheKey en api/overrides/internal.js).
-function uploadIncrementalCache(): void {
+async function uploadIncrementalCache(): Promise<void> {
   const cacheDir = path.join(ROOT, ".open-next", "cache");
   const files = walkFiles(cacheDir);
   if (files.length === 0) {
@@ -105,19 +109,56 @@ function uploadIncrementalCache(): void {
     if (!buildId || keyParts.length === 0) continue;
     const cacheKey = `/${keyParts.join("/")}`;
     const hash = createHash("sha256").update(cacheKey).digest("hex");
-    const objectKey = `${prefix}/${buildId}/${hash}.${cacheType}`;
-    const result = spawnSync(
-      process.execPath,
-      [WRANGLER_CLI, "r2", "object", "put", `${bucket}/${objectKey}`, "--file", fullPath, "--remote"],
-      { cwd: ROOT, env, encoding: "utf8" },
-    );
-    if (result.status !== 0) {
-      throw new Error(`No se pudo subir ${objectKey} a R2:\n${result.stderr || result.stdout}`);
+    const objectKey = `${prefix}/${buildId}/${hash}.${cacheType}`.replace(/\/+/g, "/");
+    let lastError = "";
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const result = spawnSync(
+        process.execPath,
+        [WRANGLER_CLI, "r2", "object", "put", `${bucket}/${objectKey}`, "--file", fullPath, "--remote"],
+        { cwd: ROOT, env, encoding: "utf8" },
+      );
+      if (result.status === 0) {
+        lastError = "";
+        break;
+      }
+      lastError = result.stderr || result.stdout || `HTTP/código ${result.status ?? "desconocido"}`;
+      if (attempt < maxAttempts) {
+        const delayMs = 500 * 2 ** (attempt - 1);
+        console.warn(`[cf-deploy] reintento ${attempt}/${maxAttempts - 1} para ${objectKey} en ${delayMs}ms`);
+        await sleep(delayMs);
+      }
+    }
+    if (lastError) {
+      throw new Error(`No se pudo subir ${objectKey} a R2:\n${lastError}`);
     }
     uploaded += 1;
     console.log(`[cf-deploy] caché R2 ${uploaded}/${files.length}: ${objectKey}`);
   }
 }
+
+let activeSecretsDir: string | null = null;
+
+function cleanupSecretsDir(): void {
+  if (!activeSecretsDir) return;
+  const dir = activeSecretsDir;
+  activeSecretsDir = null;
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors during process exit.
+  }
+}
+
+process.on("exit", cleanupSecretsDir);
+process.on("SIGINT", () => {
+  cleanupSecretsDir();
+  process.exit(130);
+});
+process.on("SIGTERM", () => {
+  cleanupSecretsDir();
+  process.exit(143);
+});
 
 function writeSecretsFile(): string | null {
   const env = parseEnvFile(path.join(ROOT, ".env.local"));
@@ -130,18 +171,19 @@ function writeSecretsFile(): string | null {
     return null;
   }
   const dir = mkdtempSync(path.join(os.tmpdir(), "radazpc-secrets-"));
+  activeSecretsDir = dir;
   const file = path.join(dir, "secrets.json");
   writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
   console.log(`[cf-deploy] secrets a cargar: ${Object.keys(secrets).join(", ")}`);
   return file;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   console.log("[cf-deploy] 1/3 build OpenNext");
   run([OPENNEXT_CLI, "build"]);
 
   console.log("[cf-deploy] 2/3 poblar caché incremental en R2");
-  uploadIncrementalCache();
+  await uploadIncrementalCache();
 
   console.log("[cf-deploy] 3/3 deploy del Worker");
   const secretsFile = writeSecretsFile();
@@ -150,13 +192,12 @@ function main(): void {
     if (secretsFile) args.push("--secrets-file", secretsFile);
     run(args, { ...process.env, OPEN_NEXT_DEPLOY: "true", WRANGLER_HIDE_BANNER: "true" });
   } finally {
-    if (secretsFile) rmSync(path.dirname(secretsFile), { recursive: true, force: true });
+    cleanupSecretsDir();
   }
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error: unknown) => {
+  cleanupSecretsDir();
   console.error(`[cf-deploy] ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
-}
+});

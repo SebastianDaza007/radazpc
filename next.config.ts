@@ -20,8 +20,12 @@ const SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+  ...(isProd ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : []),
   { key: "Content-Security-Policy", value: CSP },
+];
+
+const NO_STORE_HEADERS = [
+  { key: "Cache-Control", value: "private, no-cache, no-store, max-age=0, must-revalidate" },
 ];
 
 const nextConfig: NextConfig = {
@@ -30,7 +34,11 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/indicadores", headers: NO_STORE_HEADERS },
+      { source: "/acceso/:path*", headers: NO_STORE_HEADERS },
+    ];
   },
   // En Cloudflare Workers la optimización de next/image requiere el binding de
   // Cloudflare Images (puede facturar). Los assets ya son WebP y el feed social

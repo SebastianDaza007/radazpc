@@ -8,6 +8,8 @@ import { AUTH_COOKIE, authConfigured, tokenMatches } from "@/lib/indicators.auth
 import { site } from "@/lib/site";
 import { logout } from "./actions";
 
+export const prefetch = "force-disabled";
+
 // Internal page: neutral title and noindex; unauthenticated requests get a 404 without revealing the login path.
 export const metadata: Metadata = {
   title: site.name,
@@ -15,10 +17,11 @@ export const metadata: Metadata = {
 };
 
 async function Gate() {
-  // Fail closed: without valid credentials return 404 and render no internal shell or data.
-  if (!authConfigured()) notFound();
+  // Read cookies() first so Next.js 16 (cacheComponents) always marks this route dynamic,
+  // even during CI builds where ADMIN_* runtime secrets are absent.
   const token = (await cookies()).get(AUTH_COOKIE)?.value;
-  if (!tokenMatches(token)) notFound();
+  // Fail closed: without valid credentials return 404 and render no internal shell or data.
+  if (!authConfigured() || !tokenMatches(token)) notFound();
 
   const data = await getIndicators();
   return (

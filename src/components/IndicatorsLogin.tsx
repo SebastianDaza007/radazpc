@@ -3,11 +3,14 @@
 import { useActionState, useState } from "react";
 import { login, type LoginState } from "../../app/indicadores/actions";
 
-export default function IndicatorsLogin() {
+export default function IndicatorsLogin({ slug }: { slug: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, { error: null });
+  const [username, setUsername] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const errorId = state.error ? "login-error" : undefined;
   return (
     <form action={action} className="mt-10 grid max-w-sm gap-4">
+      <input type="hidden" name="slug" value={slug} />
       <div className="field-row">
         <label htmlFor="admin-username" className="text-sm font-bold">
           Usuario
@@ -15,11 +18,15 @@ export default function IndicatorsLogin() {
         <input
           id="admin-username"
           name="username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
           required
           autoComplete="username"
           maxLength={100}
           autoCapitalize="none"
           spellCheck={false}
+          aria-invalid={Boolean(state.error)}
+          aria-describedby={errorId}
           className="w-full min-h-[46px] rounded bg-ink px-3 text-mist"
         />
       </div>
@@ -35,6 +42,8 @@ export default function IndicatorsLogin() {
             maxLength={256}
             required
             autoComplete="current-password"
+            aria-invalid={Boolean(state.error)}
+            aria-describedby={errorId}
             className="w-full min-h-[46px] rounded bg-ink pl-3 pr-12 text-mist"
           />
           <button
@@ -62,11 +71,11 @@ export default function IndicatorsLogin() {
         </div>
       </div>
       {state.error && (
-        <p role="alert" className="text-sm text-lime">
+        <p id="login-error" role="alert" className="text-sm text-lime">
           {state.error}
         </p>
       )}
-      <button type="submit" disabled={pending} className="btn-lime">
+      <button type="submit" disabled={pending} className="btn-lime disabled:cursor-not-allowed disabled:opacity-60">
         {pending ? "Ingresando…" : "Ingresar"}
       </button>
     </form>

@@ -38,7 +38,7 @@ function pctDelta(current: number | null, previous: number | null): number | nul
   return Math.round(((current - previous) / previous) * 100);
 }
 
-function DeltaPill({ delta }: { delta: number | null }) {
+function DeltaPill({ delta, label = "vs. mes ant." }: { delta: number | null; label?: string }) {
   if (delta === null) return null;
   const sign = delta > 0 ? "+" : "";
   const tone =
@@ -50,7 +50,7 @@ function DeltaPill({ delta }: { delta: number | null }) {
   return (
     <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${tone}`}>
       {sign}
-      {delta}% vs. mes ant.
+      {delta}% {label}
     </span>
   );
 }
@@ -200,7 +200,7 @@ function MonthlyChart({
         <svg
           viewBox={`0 0 ${svgW} ${chartH}`}
           className="h-[190px] w-full min-w-[420px]"
-          role="img"
+          role="group"
           aria-label="Gráfico de barras de ingresos por mes"
           onMouseLeave={() => setHovered(null)}
         >
@@ -243,25 +243,27 @@ function MonthlyChart({
             const labelEvery = points.length > 18 ? 2 : 1;
             const showLabel = idx % labelEvery === 0 || idx === points.length - 1 || isSelected;
 
+            const isInteractive = p.jobs > 0 || isSelected;
+
             return (
               <g
                 key={p.month}
-                tabIndex={p.jobs > 0 ? 0 : -1}
-                role="button"
+                tabIndex={isInteractive ? 0 : undefined}
+                role={isInteractive ? "button" : undefined}
                 aria-label={`${formatMonthLabel(p.month)}: ${formatMoney(p.revenue)}, ${p.completedJobs} trabajos completados`}
-                aria-pressed={isSelected}
-                className={p.jobs > 0 ? "cursor-pointer outline-none" : ""}
+                aria-pressed={isInteractive ? isSelected : undefined}
+                className={isInteractive ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-lime" : undefined}
                 onMouseEnter={() => setHovered(p.month)}
                 onFocus={() => setHovered(p.month)}
                 onBlur={() => setHovered(null)}
                 onClick={() => {
-                  if (p.jobs === 0 && !isSelected) return;
+                  if (!isInteractive) return;
                   onSelectMonth(isSelected ? "todos" : p.month);
                 }}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" && e.key !== " ") return;
                   e.preventDefault();
-                  if (p.jobs === 0 && !isSelected) return;
+                  if (!isInteractive) return;
                   onSelectMonth(isSelected ? "todos" : p.month);
                 }}
               >
@@ -421,6 +423,13 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
       ? months.slice(0, months.indexOf(activeMonth)).at(-1) ?? null
       : null;
   const prevView = prevMonthKey ? summary.perMonth[prevMonthKey] ?? null : null;
+  const isAdjacentMonth = (() => {
+    if (!prevMonthKey || activeMonth === "todos") return false;
+    const [ay, am] = activeMonth.split("-").map(Number);
+    const [py, pm] = prevMonthKey.split("-").map(Number);
+    return (ay - py) * 12 + (am - pm) === 1;
+  })();
+  const deltaLabel = prevMonthKey ? (isAdjacentMonth ? "vs. mes ant." : `vs. ${formatMonthShort(prevMonthKey)}`) : "vs. mes ant.";
 
   const revenueDelta = prevView ? pctDelta(view.revenue, prevView.revenue) : null;
   const jobsDelta = prevView ? pctDelta(view.completedJobs, prevView.completedJobs) : null;
@@ -452,7 +461,7 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-wider text-mist/60">Sucursal</p>
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtrar por sucursal">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por sucursal">
             {FILTERS.map((f) => {
               const selected = filter === f;
               const count = data.summaries[f].totalJobs;
@@ -461,8 +470,7 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
                 <button
                   key={f}
                   type="button"
-                  role="tab"
-                  aria-selected={selected}
+                  aria-pressed={selected}
                   disabled={disabled}
                   onClick={() => selectBranch(f)}
                   className={`inline-flex min-h-[42px] items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -548,7 +556,7 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
           <p className="display text-3xl text-lime">{formatMoney(view.revenue)}</p>
           <div className="min-h-[1.5rem]">
             {revenueDelta !== null ? (
-              <DeltaPill delta={revenueDelta} />
+              <DeltaPill delta={revenueDelta} label={deltaLabel} />
             ) : (
               <span className="text-xs text-mist/50">
                 {activeMonth === "todos" ? `${months.length} meses con registros` : formatMonthLabel(activeMonth)}
@@ -562,7 +570,7 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
           <p className="display text-3xl text-mist">{view.completedJobs}</p>
           <div className="flex flex-wrap items-center gap-2 text-xs text-mist/55">
             <span>de {view.totalJobs} registrados</span>
-            {jobsDelta !== null && <DeltaPill delta={jobsDelta} />}
+            {jobsDelta !== null && <DeltaPill delta={jobsDelta} label={deltaLabel} />}
           </div>
         </li>
 
@@ -571,7 +579,7 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
           <p className="display text-3xl text-mist">{view.avgTicket === null ? "—" : formatMoney(view.avgTicket)}</p>
           <div className="min-h-[1.5rem]">
             {ticketDelta !== null ? (
-              <DeltaPill delta={ticketDelta} />
+              <DeltaPill delta={ticketDelta} label={deltaLabel} />
             ) : (
               <span className="text-xs text-mist/50">sobre trabajos completados</span>
             )}
@@ -591,7 +599,11 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
         <li className="grid gap-2 rounded-lg border border-mist/10 bg-ink-2 p-5">
           <p className="text-sm text-mist/65">Transferencia vs. efectivo</p>
           <p className="display text-3xl text-mist">
-            {view.transferPct === null ? "—" : `${view.transferPct}% / ${100 - view.transferPct}%`}
+            {view.transferPct === null
+              ? mixtoJobs > 0
+                ? "Mixto"
+                : "—"
+              : `${view.transferPct}% / ${100 - view.transferPct}%`}
           </p>
           {view.transferPct !== null ? (
             <div className="grid gap-1.5">
@@ -605,6 +617,10 @@ export default function IndicatorsView({ data }: { data: IndicatorsData | null }
                 </span>
               )}
             </div>
+          ) : mixtoJobs > 0 ? (
+            <span className="text-xs text-mist/50">
+              {mixtoJobs} {mixtoJobs === 1 ? "pago mixto registrado" : "pagos mixtos registrados"}
+            </span>
           ) : (
             <span className="text-xs text-mist/50">sin datos de pago</span>
           )}

@@ -10,10 +10,18 @@ export type Quote = {
   hi: number;
   /** Some selected price is "Desde": the real total can be higher. */
   open: boolean;
-  /** Sum of USD-priced items, kept apart from ARS. */
+  /** Minimum sum of USD-priced items, kept apart from ARS. */
   usd: number;
-  /** Text for the total, e.g. "$ 10 a $ 20" or "Desde $ 50.000". */
+  /** Maximum sum of USD-priced items. */
+  usdHi: number;
+  /** Some selected USD price is "Desde". */
+  usdOpen: boolean;
+  /** Formatted USD total (e.g. "US$ 20"), empty when no USD items are selected. */
+  usdText: string;
+  /** Text for the primary total (ARS range when ARS > 0, otherwise USD total). */
   rangeText: string;
+  /** Combined total text suitable for compact summaries and WhatsApp messages. */
+  totalText: string;
 };
 
 export function findItem(catalog: PriceCatalog, id: string): ServiceItem | undefined {
@@ -24,12 +32,20 @@ export function findItem(catalog: PriceCatalog, id: string): ServiceItem | undef
   return undefined;
 }
 
+function formatRange(lo: number, hi: number, open: boolean, currency: "ARS" | "USD"): string {
+  return lo === hi
+    ? `${open ? "Desde " : ""}${formatMoney(hi, currency)}`
+    : `${formatMoney(lo, currency)} a ${formatMoney(hi, currency)}${open ? " o más" : ""}`;
+}
+
 export function computeQuote(catalog: PriceCatalog, selected: string[]): Quote {
   const lines: QuoteLine[] = [];
   let lo = 0;
   let hi = 0;
   let usd = 0;
+  let usdHi = 0;
   let open = false;
+  let usdOpen = false;
 
   for (const id of selected) {
     const item = findItem(catalog, id);
@@ -41,8 +57,11 @@ export function computeQuote(catalog: PriceCatalog, selected: string[]): Quote {
     }
     const min = item.min ?? 0;
     const max = item.max ?? min;
-    if (item.currency === "USD") usd += min;
-    else {
+    if (item.currency === "USD") {
+      usd += min;
+      usdHi += max;
+      if (item.from) usdOpen = true;
+    } else {
       lo += min;
       hi += max;
       if (item.from) open = true;
@@ -50,21 +69,30 @@ export function computeQuote(catalog: PriceCatalog, selected: string[]): Quote {
     lines.push({ item, label, amount: min });
   }
 
-  const rangeText =
-    lo === hi
-      ? `${open ? "Desde " : ""}${formatMoney(hi)}`
-      : `${formatMoney(lo)} a ${formatMoney(hi)}${open ? " o más" : ""}`;
-  return { lines, lo, hi, open, usd, rangeText };
+  const hasArs = lo > 0 || hi > 0;
+  const hasUsd = usd > 0 || usdHi > 0;
+  const arsText = formatRange(lo, hi, open, "ARS");
+  const usdText = hasUsd ? formatRange(usd, usdHi, usdOpen, "USD") : "";
+  const rangeText = !hasArs && hasUsd ? usdText : arsText;
+  const totalText = hasArs && hasUsd ? `${arsText} + ${usdText}` : rangeText;
+
+  return { lines, lo, hi, open, usd, usdHi, usdOpen, usdText, rangeText, totalText };
 }
 
 export function buildQuoteMessage(quote: Quote): string {
+  if (quote.lines.length === 0) {
+    return [
+      `Hola ${site.name}, quiero consultar por un presupuesto para mi equipo.`,
+      "¿Me ayudan a elegir el servicio y me confirman los valores?",
+    ].join("\n");
+  }
   const lines = quote.lines.map(({ item, label }) => `- ${item.name}: ${label}`);
-  const total = quote.rangeText.replace(/^Desde/, "desde");
+  const total = quote.totalText.replace(/^Desde/, "desde");
   return [
     `Hola ${site.name}, quiero este presupuesto:`,
-    lines.join("\n") || "(sin servicios elegidos)",
+    lines.join("\n"),
     "",
-    `Total estimado: ${total}${quote.usd ? ` + US$ ${quote.usd}` : ""}`,
+    `Total estimado: ${total}`,
     "¿Me confirman el valor y cuándo puedo llevar el equipo?",
   ].join("\n");
 }

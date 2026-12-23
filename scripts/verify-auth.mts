@@ -17,6 +17,14 @@ import {
   usernameMatches,
   SESSION_SECONDS,
 } from "../src/lib/indicators.auth.ts";
+import {
+  decodeCookie,
+  encodeCookie,
+  getAttempts,
+  nextAttempts,
+  recordFailure,
+  recordSuccess,
+} from "../src/lib/indicators.ratelimit.ts";
 
 // Invented credentials, used in this process only.
 const saved = { ...process.env };
@@ -60,11 +68,16 @@ try {
   assert.equal(await passwordMatches("wrong"), false);
   assert.equal(await passwordMatches("x".repeat(1025)), false);
   assert.equal(usernameMatches("admin-test"), true);
+  assert.equal(usernameMatches("  admin-test  "), true);
   assert.equal(usernameMatches("other"), false);
+  process.env.ADMIN_USERNAME = "  admin-test  ";
+  assert.equal(usernameMatches("admin-test"), true);
   assert.notEqual(await hashPassword(password), process.env.ADMIN_PASSWORD_HASH, "fresh salt per password");
   const now = 1800000000000;
   const token = sessionToken(now);
   assert.equal(tokenMatches(token, now), true);
+  assert.equal(tokenMatches(token, now - 30_000), true, "allows minor clock skew across isolates");
+  assert.equal(tokenMatches(token, now - 120_000), false, "rejects large clock skew");
   assert.notEqual(token, sessionToken(now), "fresh session nonce");
   assert.equal(tokenMatches(token + "invalid", now), false);
   assert.equal(tokenMatches(token, now + SESSION_SECONDS * 1000), false);
@@ -73,6 +86,21 @@ try {
   const nextToken = sessionToken(now);
   process.env.ADMIN_SESSION_SECRET = "rotated-test-secret".repeat(6);
   assert.equal(tokenMatches(nextToken, now), false);
+
+  // Signed rate-limit cookie & store isolation
+  const rlSecret = process.env.ADMIN_SESSION_SECRET!;
+  const baseFail = nextAttempts({ fails: 3, until: 0 }, now);
+  const signedCookie = encodeCookie(baseFail, rlSecret);
+  assert.deepEqual(decodeCookie(signedCookie, rlSecret, now), baseFail);
+  assert.deepEqual(decodeCookie("9999:0", rlSecret, now), { fails: 0, until: 0 }, "rejects unsigned cookie");
+  assert.deepEqual(decodeCookie(signedCookie + "x", rlSecret, now), { fails: 0, until: 0 }, "rejects tampered cookie");
+  assert.deepEqual(decodeCookie(signedCookie, rlSecret, now + 61 * 60_000), { fails: 0, until: 0 }, "expires old cookie");
+  const ipKey = "test-ip-1";
+  recordSuccess(ipKey);
+  recordFailure(ipKey, getAttempts(ipKey, now), now);
+  assert.equal(getAttempts(ipKey, now).fails, 1);
+  assert.equal(getAttempts(ipKey, now + 61 * 60_000).fails, 0, "expires stale in-memory entry");
+  recordSuccess(ipKey);
 
   // Google Service Account WebCrypto RS256 JWT + range quoting (ephemeral RSA keypair, no real secrets)
   delete process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;

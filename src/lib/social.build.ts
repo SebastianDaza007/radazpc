@@ -1,11 +1,22 @@
-import { deriveExcerpt, deriveTitle, normalizeCaption, type FeedMediaItem, type FeedPost, type InstagramMediaType } from "./instagram.ts";
+import {
+  DEFAULT_TITLE_BY_SOURCE,
+  deriveExcerpt,
+  deriveTitle,
+  normalizeCaption,
+  type FeedMediaItem,
+  type FeedMediaType,
+  type FeedPost,
+  type SocialSource,
+} from "./social.ts";
 import { slugify } from "./prices.parse.ts";
 
-/** Respuesta cruda de `GET /me/media` y de `children` (Instagram API with Instagram Login). */
+export { sortPosts } from "./social.ts";
+
+/** Respuesta cruda de `GET /<IG_ID>/media` y de `children` (Instagram API with Unified Login). */
 export type IgMedia = {
   id: string;
   caption?: string;
-  media_type?: InstagramMediaType;
+  media_type?: "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";
   media_product_type?: string;
   permalink?: string;
   timestamp?: string;
@@ -22,69 +33,61 @@ export type DraftAsset = {
   type: "IMAGE" | "VIDEO";
   /** URL a descargar para guardar copia propia (en VIDEO es el póster). null si no hay. */
   downloadUrl: string | null;
-  /** Si el video expone media_url (si no: audio licenciado/copyright, no se puede replicar como video). */
+  /** Si la API expone el archivo de video original (en el sitio se guarda solo el póster). */
   replicable: boolean;
   alt: string;
 };
 
 export type PostDraft = {
+  source: SocialSource;
   id: string;
   permalink: string;
   caption: string;
-  mediaType: InstagramMediaType;
+  mediaType: FeedMediaType;
   publishedAt: string;
   totalItems: number;
   assets: DraftAsset[];
 };
 
-function toIso(timestamp: string | undefined): string {
+export type StoredAsset = { src: string; width: number; height: number };
+
+export function toIso(timestamp: string | undefined): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
   return Number.isNaN(date.getTime()) ? "" : date.toISOString();
 }
 
-function isVideo(media: IgMedia): boolean {
-  return media.media_type === "VIDEO";
+function assetFromMediaItem(media: IgMedia, index: number): DraftAsset {
+  const video = media.media_type === "VIDEO";
+  return {
+    itemId: media.id,
+    index,
+    type: video ? "VIDEO" : "IMAGE",
+    downloadUrl: (video ? media.thumbnail_url : media.media_url) ?? null,
+    replicable: Boolean(media.media_url),
+    alt: media.alt_text ?? "",
+  };
 }
 
 /**
  * Convierte un media de Instagram en un borrador con los ítems descargables.
  * En videos la copia web es el póster (`thumbnail_url`); el archivo de video no se
- * guarda en la Fase 1 y `replicable` indica si tenía `media_url` disponible.
+ * guarda y `replicable` indica si tenía `media_url` disponible.
  */
 export function draftFromIgMedia(media: IgMedia): PostDraft {
   const caption = normalizeCaption(media.caption ?? "");
-  const mediaType: InstagramMediaType = media.media_type === "VIDEO" || media.media_type === "CAROUSEL_ALBUM" ? media.media_type : "IMAGE";
+  const mediaType: FeedMediaType = media.media_type === "VIDEO" || media.media_type === "CAROUSEL_ALBUM" ? media.media_type : "IMAGE";
   const children = (media.children?.data ?? []).filter((child) => child.media_type === "IMAGE" || child.media_type === "VIDEO");
 
   let assets: DraftAsset[];
   if (mediaType === "CAROUSEL_ALBUM" && children.length > 0) {
-    assets = children.map((child, index) => {
-      const video = isVideo(child);
-      return {
-        itemId: child.id,
-        index,
-        type: video ? "VIDEO" : "IMAGE",
-        downloadUrl: (video ? child.thumbnail_url : child.media_url) ?? null,
-        replicable: Boolean(child.media_url),
-        alt: child.alt_text ?? "",
-      };
-    });
+    assets = children.map((child, index) => assetFromMediaItem(child, index));
   } else {
-    const video = mediaType === "VIDEO";
-    assets = [
-      {
-        itemId: media.id,
-        index: 0,
-        type: video ? "VIDEO" : "IMAGE",
-        downloadUrl: (video ? media.thumbnail_url : media.media_url) ?? null,
-        replicable: Boolean(media.media_url),
-        alt: media.alt_text ?? "",
-      },
-    ];
+    assets = [assetFromMediaItem(media, 0)];
   }
 
   return {
+    source: "instagram",
     id: media.id,
     permalink: media.permalink ?? "",
     caption,
@@ -95,11 +98,10 @@ export function draftFromIgMedia(media: IgMedia): PostDraft {
   };
 }
 
-export type StoredAsset = { src: string; width: number; height: number };
-
 /** Slug estable a partir del título; agrega sufijo numérico si ya está tomado. */
-export function uniquePostSlug(title: string, id: string, taken: Set<string>): string {
-  const base = slugify(title).slice(0, 60).replace(/-+$/g, "") || `publicacion-${slugify(id)}`;
+export function uniquePostSlug(title: string, id: string, taken: Set<string>, prefix?: string): string {
+  const baseTitle = slugify(title).slice(0, 60).replace(/-+$/g, "") || `publicacion-${slugify(id)}`;
+  const base = prefix ? `${slugify(prefix)}-${baseTitle}`.slice(0, 72).replace(/-+$/g, "") : baseTitle;
   let candidate = base;
   for (let n = 2; taken.has(candidate); n++) candidate = `${base}-${n}`;
   taken.add(candidate);
@@ -108,14 +110,14 @@ export function uniquePostSlug(title: string, id: string, taken: Set<string>): s
 
 /**
  * Arma la entrada pública del feed con las copias ya almacenadas.
- * Devuelve null si no se pudo guardar ningún ítem (no se publica una tarjeta vacía).
+ * Devuelve null si no se pudo guardar la portada (no se publica una tarjeta vacía).
  */
 export function finalizePost(
   draft: PostDraft,
   stored: Map<string, StoredAsset>,
-  options: { takenSlugs: Set<string>; brandName: string },
+  options: { takenSlugs: Set<string>; brandName: string; slugPrefix?: string },
 ): FeedPost | null {
-  const title = deriveTitle(draft.caption);
+  const title = deriveTitle(draft.caption, DEFAULT_TITLE_BY_SOURCE[draft.source]);
   const fallbackAlt = `${title} — ${options.brandName}`;
   const items: FeedMediaItem[] = [];
   for (const asset of draft.assets) {
@@ -131,16 +133,18 @@ export function finalizePost(
       replicable: asset.replicable,
     });
   }
+
   const first = draft.assets[0];
   const coverCopy = first ? stored.get(first.itemId) : undefined;
   if (items.length === 0 || !first || !coverCopy) return null;
 
-  const slug = uniquePostSlug(title, draft.id, options.takenSlugs);
+  const slug = uniquePostSlug(title, draft.id, options.takenSlugs, options.slugPrefix);
   const excerpt = deriveExcerpt(draft.caption);
 
   return {
     id: draft.id,
     slug,
+    source: draft.source,
     permalink: draft.permalink,
     caption: draft.caption,
     title,
@@ -151,14 +155,4 @@ export function finalizePost(
     cover: { src: coverCopy.src, width: coverCopy.width, height: coverCopy.height, alt: items[0].alt },
     items,
   };
-}
-
-/** Más recientes primero; los que no tienen fecha válida van al final. */
-export function sortPosts(posts: FeedPost[]): FeedPost[] {
-  return [...posts].sort((a, b) => {
-    if (!a.publishedAt && !b.publishedAt) return 0;
-    if (!a.publishedAt) return 1;
-    if (!b.publishedAt) return -1;
-    return a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0;
-  });
 }

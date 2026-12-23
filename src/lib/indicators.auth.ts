@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "no
 export const AUTH_COOKIE = "radaz_admin";
 export const SESSION_SECONDS = 8 * 60 * 60;
 const HASH_PATTERN = /^scrypt:([a-f0-9]{32}):([a-f0-9]{128})$/;
+const ADMIN_PATH_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
 function derive(password: string, salt: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -16,6 +17,16 @@ export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
   // Colons avoid dotenv's variable expansion of "$" in local and hosting configuration.
   return `scrypt:${salt}:${(await derive(password, salt)).toString("hex")}`;
+}
+
+export function adminPathConfigured(): boolean {
+  return ADMIN_PATH_PATTERN.test(process.env.ADMIN_PATH?.trim() ?? "");
+}
+
+export function adminPathMatches(candidate: string): boolean {
+  if (!adminPathConfigured() || !candidate || candidate.length > 128) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(candidate), digest(process.env.ADMIN_PATH!.trim()));
 }
 
 export function authConfigured(): boolean {

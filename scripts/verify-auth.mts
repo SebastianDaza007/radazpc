@@ -1,9 +1,32 @@
 import assert from "node:assert/strict";
-import { authConfigured, hashPassword, passwordMatches, sessionToken, tokenMatches, usernameMatches, SESSION_SECONDS } from "../src/lib/indicators.auth.ts";
+import {
+  adminPathConfigured,
+  adminPathMatches,
+  authConfigured,
+  hashPassword,
+  passwordMatches,
+  sessionToken,
+  tokenMatches,
+  usernameMatches,
+  SESSION_SECONDS,
+} from "../src/lib/indicators.auth.ts";
 
 // Invented credentials, used in this process only.
 const saved = { ...process.env };
 try {
+  delete process.env.ADMIN_PATH;
+  assert.equal(adminPathConfigured(), false);
+  assert.equal(adminPathMatches("anything"), false);
+  process.env.ADMIN_PATH = "short";
+  assert.equal(adminPathConfigured(), false);
+  process.env.ADMIN_PATH = "bad/path!";
+  assert.equal(adminPathConfigured(), false);
+  process.env.ADMIN_PATH = "taller-acceso-9x4k";
+  assert.equal(adminPathConfigured(), true);
+  assert.equal(adminPathMatches("taller-acceso-9x4k"), true);
+  assert.equal(adminPathMatches("otro-slug-9x4k"), false);
+  assert.equal(adminPathMatches("x".repeat(129)), false);
+
   delete process.env.ADMIN_PASSWORD_HASH;
   assert.equal(authConfigured(), false);
   assert.equal(tokenMatches("fake"), false);
@@ -30,7 +53,7 @@ try {
   process.env.ADMIN_SESSION_SECRET = "rotated-test-secret".repeat(6);
   assert.equal(tokenMatches(nextToken, now), false);
 } finally {
-  for (const key of ["ADMIN_USERNAME", "ADMIN_PASSWORD_HASH", "ADMIN_SESSION_SECRET"]) {
+  for (const key of ["ADMIN_USERNAME", "ADMIN_PASSWORD_HASH", "ADMIN_SESSION_SECRET", "ADMIN_PATH"]) {
     if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
   }
 }

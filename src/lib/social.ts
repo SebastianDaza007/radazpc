@@ -1,41 +1,59 @@
-export type InstagramMediaType = "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";
+export type SocialSource = "instagram";
+export const SOCIAL_SOURCES: readonly SocialSource[] = ["instagram"];
+
+/** Máximo de publicaciones que se conservan y muestran para no densificar el sitio. */
+export const FEED_MAX_POSTS = 3;
+
+export const SOCIAL_LABELS: Record<SocialSource, string> = {
+  instagram: "Instagram",
+};
+
+export type FeedMediaType = "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";
 export type FeedAssetType = "IMAGE" | "VIDEO";
 
 export type FeedMediaItem = {
-  /** ID del media o del hijo del carrusel en Instagram. */
+  /** ID del media o del hijo del carrusel en la red original. */
   id: string;
   type: FeedAssetType;
-  /** Copia WebP propia (en VIDEO es el póster). Nunca un CDN de Instagram. */
+  /** Copia WebP propia (en VIDEO es el póster). Nunca un CDN de la red social. */
   src: string;
   width: number;
   height: number;
   alt: string;
-  /** false si Instagram no expone media_url (audio licenciado, copyright, etc.). */
+  /** false si la API no expone el archivo original (videos en general o audio licenciado). */
   replicable: boolean;
+};
+
+export type FeedCover = {
+  src: string;
+  width: number;
+  height: number;
+  alt: string;
 };
 
 export type FeedPost = {
   id: string;
   slug: string;
+  source: SocialSource;
   permalink: string;
   caption: string;
   title: string;
   excerpt: string;
-  /** ISO 8601 UTC. Vacío si Instagram no devolvió timestamp válido. */
+  /** ISO 8601 UTC. Vacío si la red no devolvió fecha válida. */
   publishedAt: string;
-  mediaType: InstagramMediaType;
+  mediaType: FeedMediaType;
   /** Ítems del carrusel original; puede ser mayor que items.length si algún ítem no se pudo copiar. */
   totalItems: number;
-  cover: { src: string; width: number; height: number; alt: string };
+  cover: FeedCover;
   items: FeedMediaItem[];
 };
 
-export type InstagramFeed = {
+export type SocialFeed = {
   updatedAt: string | null;
   posts: FeedPost[];
 };
 
-export type InstagramState = {
+export type SocialState = {
   lastSyncAt: string | null;
   lastMediaId: string | null;
   knownIds: string[];
@@ -64,7 +82,7 @@ function captionLines(caption: string): string[] {
 }
 
 /** Título para la web: primera línea del caption, sin hashtags, recortada a ~70 caracteres. */
-export function deriveTitle(caption: string, fallback = "Publicación de Instagram"): string {
+export function deriveTitle(caption: string, fallback = "Publicación"): string {
   const first = captionLines(caption)[0]?.replace(/^[-–•·\s]+/, "") ?? "";
   if (!first) return fallback;
   if (first.length <= 70) return first;
@@ -80,6 +98,10 @@ export function deriveExcerpt(caption: string, max = 160): string {
   return `${body.slice(0, max - 1).replace(/\s+\S*$/, "")}…`;
 }
 
+export const DEFAULT_TITLE_BY_SOURCE: Record<SocialSource, string> = {
+  instagram: "Publicación de Instagram",
+};
+
 export function formatPostDate(iso: string): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -87,4 +109,14 @@ export function formatPostDate(iso: string): string {
   return new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Argentina/Salta" })
     .format(date)
     .replace(".", "");
+}
+
+/** Más recientes primero; los que no tienen fecha válida van al final. */
+export function sortPosts(posts: FeedPost[]): FeedPost[] {
+  return [...posts].sort((a, b) => {
+    if (!a.publishedAt && !b.publishedAt) return 0;
+    if (!a.publishedAt) return 1;
+    if (!b.publishedAt) return -1;
+    return a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0;
+  });
 }

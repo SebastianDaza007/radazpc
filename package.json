@@ -17,7 +17,7 @@
     "admin:setup": "node scripts/setup-admin.mts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+    "cf:deploy": "node scripts/cf-deploy.mts"
   },
   "dependencies": {
     "next": "16.4.6",

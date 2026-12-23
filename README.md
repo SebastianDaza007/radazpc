@@ -1,40 +1,40 @@
 # Radaz PC
 
-Sitio público con precios desde Google Sheets y panel de indicadores mensuales protegido por un acceso de administradores. Configuración, actualización de datos y credenciales: [guía de operación](docs/OPERACION.md).
+Landing y catálogo de servicios de **Radaz PC** (Salta Capital, Argentina), con precios leídos desde Google Sheets, publicaciones de Instagram sincronizadas con Cloudflare R2 y panel interno de indicadores (`/acceso/<ADMIN_PATH>` → `/indicadores`).
 
-El proyecto se inició con `create-next-app`; las instrucciones básicas de desarrollo siguen debajo.
+## Stack
 
-## Getting Started
+- Next.js 16 (App Router en `app/`), React 19, Tailwind CSS 4 y TypeScript.
+- Sin base de datos: Google Sheets (solo servidor) + autenticación de administrador con `scrypt` y cookie firmada.
+- Despliegue en Cloudflare Workers con OpenNext (`@opennextjs/cloudflare`), caché incremental en R2 y medios públicos en `media.radazpc.com`.
 
-First, run the development server:
+## Desarrollo local
 
-```bash
+```sh
+npm install
+cp .env.example .env.local   # completar con las variables reales (no se versiona)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Si faltan las variables de Sheets o R2 en local, el sitio usa los precios de respaldo (`src/lib/services.fallback.ts`) y el sync de Instagram guarda las copias WebP en `public/instagram/` (ignorado por Git). Para habilitar `/indicadores` en local, correr `npm run admin:setup`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Comandos principales
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```sh
+# Verificación
+npm run lint
+npx tsc --noEmit
+npm run build
+npm run verify:prices
+npm run verify:indicators
+npm run verify:auth
+npm run verify:instagram
+npm run verify:sheets        # requiere .env.local
 
-## Learn More
+# Instagram y despliegue
+npm run sync:instagram       # sincroniza las últimas 3 publicaciones de Instagram
+npm run cf:preview           # build + preview local en workerd
+npm run cf:deploy            # build + caché incremental R2 + deploy a Cloudflare
+```
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Configuración detallada de planillas, credenciales, Instagram, R2 y Cloudflare en [docs/OPERACION.md](docs/OPERACION.md).

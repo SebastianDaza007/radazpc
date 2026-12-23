@@ -31,9 +31,23 @@ try {
   assert.equal(authConfigured(), false);
   assert.equal(tokenMatches("fake"), false);
   const password = "invented-test-password-123";
+  const generated = await hashPassword(password);
+  assert.match(generated, /^pbkdf2:100000:[a-f0-9]{32}:[a-f0-9]{64}$/);
   process.env.ADMIN_USERNAME = "admin-test";
-  process.env.ADMIN_PASSWORD_HASH = await hashPassword(password);
   process.env.ADMIN_SESSION_SECRET = "test-only-secret".repeat(6);
+  // Invalid iteration bounds or legacy/malformed hashes fail closed.
+  const fakeSalt = "0".repeat(32);
+  const fakeHex = "a".repeat(64);
+  for (const bad of [
+    `pbkdf2:5000:${fakeSalt}:${fakeHex}`,
+    `pbkdf2:200000:${fakeSalt}:${fakeHex}`,
+    `scrypt:${fakeSalt}:${"a".repeat(128)}`,
+    "not-a-hash",
+  ]) {
+    process.env.ADMIN_PASSWORD_HASH = bad;
+    assert.equal(authConfigured(), false, `must reject invalid hash: ${bad}`);
+  }
+  process.env.ADMIN_PASSWORD_HASH = generated;
   assert.equal(authConfigured(), true);
   assert.equal(await passwordMatches(password), true);
   assert.equal(await passwordMatches("wrong"), false);

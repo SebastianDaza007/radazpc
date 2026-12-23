@@ -26,6 +26,22 @@ export function norm(text: string): string {
     .trim();
 }
 
+export function normalizeAttendant(raw: string | undefined): string | null {
+  const collapsed = (raw ?? "").replace(/\s+/g, " ").trim();
+  if (!collapsed || collapsed === "-") return null;
+  return collapsed
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+export function branchFromAttendant(atendidoPor: string | null | undefined): Sucursal {
+  const v = norm(atendidoPor ?? "");
+  if (v === "tomy") return "norte";
+  if (v === "seba") return "sur";
+  return null;
+}
+
 export function normalizeBranch(raw: string | undefined): Sucursal {
   const v = norm(raw ?? "");
   if (!v) return null;
@@ -62,8 +78,11 @@ export function normalizeDispositivo(raw: string | undefined): Dispositivo {
 export function normalizeMedioPago(raw: string | undefined): MedioPago {
   const v = norm(raw ?? "");
   if (!v || v === "-") return null;
-  if (v.includes("transfer")) return "transferencia";
-  if (v.includes("efectivo")) return "efectivo";
+  const hasTransfer = v.includes("transfer");
+  const hasCash = v.includes("efectivo");
+  if (hasTransfer && hasCash) return "mixto";
+  if (hasTransfer) return "transferencia";
+  if (hasCash) return "efectivo";
   return "otro";
 }
 
@@ -104,8 +123,36 @@ export function parseMonth(raw: string | undefined): string | null {
   return parseDay(raw)?.slice(0, 7) ?? null;
 }
 
+function isoDateMs(iso: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return date.getTime();
+}
+
+/** Days between start and delivery date (0..90 inclusive); outliers or invalid dates return null. */
+export function deliveryDays(start: string, end: string | null | undefined): number | null {
+  if (!end) return null;
+  const startMs = isoDateMs(start);
+  const endMs = isoDateMs(end);
+  if (startMs === null || endMs === null) return null;
+  const days = Math.round((endMs - startMs) / 86_400_000);
+  return days >= 0 && days <= 90 ? days : null;
+}
+
 const ALIASES = {
   fecha: ["fecha de inicio", "fecha inicio", "fecha"],
+  fechaEntrega: ["fecha de entrega", "fecha entrega"],
   monto: ["monto", "importe"],
   estado: ["estado", "estatus"],
   tipo: ["trabajo/s", "trabajos", "trabajo", "tipo de trabajo", "tipo"],
@@ -146,10 +193,9 @@ export type ParsedTab = { jobs: Job[]; keys: string[] };
 /**
  * Parses one tab. Columns are located by header NAME, so the title block above the headers
  * ("REGISTRO DE PAGOS - RADAZPC" in merged cells), shifted header rows and column order don't matter.
- * Customer names are hashed only for server deduplication; they never enter the Job model. Skips blank rows, device-only rows
- * ("NOTEBOOK"), "Total del Mes" rows and rows without a valid date, so sheet totals are ignored:
- * every figure is computed from the job rows.
- * `keys` are identity-aware hashes used to drop rows repeated across tabs.
+ * Customer names are hashed only on the server for deduplication and repeat-customer aggregates;
+ * raw names and hashes never leave the server. Skips blank rows, device-only rows ("NOTEBOOK"),
+ * "Total del Mes" rows and rows without a valid date, so sheet totals are ignored.
  */
 export function parseJobsCsv(csv: string): ParsedTab {
   const rows = parseCsv(csv);
@@ -169,23 +215,28 @@ export function parseJobsCsv(csv: string): ParsedTab {
     if (r.some((c) => norm(c).startsWith("total"))) continue;
     const fecha = parseDay(cell(r, "fecha"));
     if (!fecha) continue;
+    const fechaEntrega = parseDay(cell(r, "fechaEntrega"));
     const monto = parseAmount(cell(r, "monto")) ?? 0;
     const estado = col.estado !== undefined ? normalizeStatus(cell(r, "estado")) : "otro";
-    const atendido = (cell(r, "atendidoPor") ?? "").trim();
+    const tipo = normalizeTipo(cell(r, "tipo"));
+    const atendidoPor = normalizeAttendant(cell(r, "atendidoPor"));
+    const sucursal = normalizeBranch(cell(r, "sucursal")) ?? branchFromAttendant(atendidoPor);
+    const identity = customerCol >= 0 ? norm(r[customerCol] ?? "") : "";
+    const customerHash = identity ? createHash("sha256").update(identity).digest("hex").slice(0, 16) : null;
     jobs.push({
       fecha,
-      tipo: normalizeTipo(cell(r, "tipo")),
+      fechaEntrega,
+      tipo,
       dispositivo: normalizeDispositivo(cell(r, "dispositivo")),
       monto,
       medioPago: normalizeMedioPago(cell(r, "medioPago")),
       estado,
-      atendidoPor: atendido || null,
-      sucursal: normalizeBranch(cell(r, "sucursal")),
+      atendidoPor,
+      sucursal,
+      customerHash,
     });
-    // Date + status + amount: stable across tabs with different column order.
-    // Hash the identity only for deduplication on the server. It never enters Job or browser data.
-    const identity = customerCol >= 0 ? norm(r[customerCol] ?? "") : "";
-    keys.push(createHash("sha256").update(`${fecha}|${estado}|${monto}|${normalizeTipo(cell(r, "tipo"))}|${identity}`).digest("hex"));
+    // Date + status + amount + type + hashed identity: stable across tabs with different column order.
+    keys.push(createHash("sha256").update(`${fecha}|${estado}|${monto}|${tipo}|${identity}`).digest("hex"));
   }
   return { jobs, keys };
 }
@@ -229,26 +280,54 @@ function group(jobs: Job[], key: (j: Job) => string): GroupTotal[] {
 }
 
 const DISPOSITIVO_LABEL = { pc: "PC de escritorio", notebook: "Notebook" } as const;
-const MEDIO_LABEL = { transferencia: "Transferencia", efectivo: "Efectivo", otro: "Otro" } as const;
+const MEDIO_LABEL = { transferencia: "Transferencia", efectivo: "Efectivo", mixto: "Mixto", otro: "Otro" } as const;
 
 export function breakdown(jobs: Job[]): Breakdown {
   const byStatus: Record<JobStatus, number> = { completada: 0, "en-curso": 0, "sin-empezar": 0, omitida: 0, otro: 0 };
   let revenue = 0;
+  let pendingRevenue = 0;
   let transfer = 0;
   let cash = 0;
+  let deliverySum = 0;
+  let deliverySampleSize = 0;
+  const customerCounts = new Map<string, number>();
+
   for (const j of jobs) {
     byStatus[j.estado]++;
+    if (j.customerHash) {
+      customerCounts.set(j.customerHash, (customerCounts.get(j.customerHash) ?? 0) + 1);
+    }
+    if (j.estado === "en-curso" || j.estado === "sin-empezar") {
+      pendingRevenue += j.monto;
+    }
     if (j.estado !== "completada") continue;
     revenue += j.monto;
     if (j.medioPago === "transferencia") transfer += j.monto;
     if (j.medioPago === "efectivo") cash += j.monto;
+    const days = deliveryDays(j.fecha, j.fechaEntrega);
+    if (days !== null) {
+      deliverySum += days;
+      deliverySampleSize++;
+    }
   }
   const completedJobs = byStatus.completada;
+  const uniqueCustomers = customerCounts.size;
+  let returningCustomers = 0;
+  for (const count of customerCounts.values()) {
+    if (count > 1) returningCustomers++;
+  }
+
   return {
     totalJobs: jobs.length,
     completedJobs,
     revenue,
+    pendingRevenue,
     avgTicket: completedJobs ? Math.round(revenue / completedJobs) : null,
+    avgDeliveryDays: deliverySampleSize ? Math.round((deliverySum / deliverySampleSize) * 10) / 10 : null,
+    deliverySampleSize,
+    uniqueCustomers,
+    returningCustomers,
+    repeatCustomerPct: uniqueCustomers > 0 ? Math.round((returningCustomers / uniqueCustomers) * 100) : null,
     byStatus,
     transferPct: transfer + cash > 0 ? Math.round((transfer / (transfer + cash)) * 100) : null,
     byTipo: group(jobs, (j) => j.tipo),
@@ -272,7 +351,13 @@ export function summarize(jobs: Job[]): IndicatorSummary {
   if (keys.length) {
     for (let m = keys[0]; m <= keys[keys.length - 1]; m = nextMonth(m)) {
       const b = perMonth[m];
-      byMonth.push({ month: m, jobs: b?.totalJobs ?? 0, revenue: b?.revenue ?? 0 });
+      byMonth.push({
+        month: m,
+        jobs: b?.totalJobs ?? 0,
+        completedJobs: b?.completedJobs ?? 0,
+        revenue: b?.revenue ?? 0,
+        avgTicket: b?.avgTicket ?? null,
+      });
     }
   }
   return { ...breakdown(jobs), byMonth, perMonth };
@@ -281,8 +366,8 @@ export function summarize(jobs: Job[]): IndicatorSummary {
 export function buildIndicators(jobs: Job[]): IndicatorsData {
   const pick: Record<BranchFilter, (j: Job) => boolean> = {
     todas: () => true,
-    sur: (j) => j.sucursal === "sur",
     norte: (j) => j.sucursal === "norte",
+    sur: (j) => j.sucursal === "sur",
     "sin-asignar": (j) => j.sucursal === null,
   };
   const summaries = Object.fromEntries(

@@ -1,12 +1,14 @@
 // Run with: node scripts/verify-indicators.mts. All sample data below is invented.
 import assert from "node:assert/strict";
 import {
+  branchFromAttendant,
   buildIndicators,
   candidateTabs,
   collectTabs,
+  deliveryDays,
   mergeTabs,
   normHeader,
-  resolveTabs,
+  normalizeAttendant,
   normalizeBranch,
   normalizeDispositivo,
   normalizeMedioPago,
@@ -15,6 +17,7 @@ import {
   parseAmount,
   parseJobsCsv,
   parseMonth,
+  resolveTabs,
 } from "../src/lib/indicators.parse.ts";
 import {
   decodeCookie,
@@ -38,15 +41,30 @@ assert.equal(parseAmount("12,5"), 12.5);
 assert.equal(parseAmount(""), null);
 assert.equal(parseAmount("-"), null);
 
-// Dates
+// Dates & delivery turnaround
 assert.equal(parseMonth("30/09/24"), "2024-09");
 assert.equal(parseMonth("9/3/25"), "2025-03");
 assert.equal(parseMonth("6/5/26"), "2026-05");
 assert.equal(parseMonth("15/08/2024"), "2024-08");
 assert.equal(parseMonth("31/13/25"), null);
 assert.equal(parseMonth("Total del Mes"), null);
+assert.equal(deliveryDays("2026-05-01", "2026-05-01"), 0);
+assert.equal(deliveryDays("2026-05-01", "2026-05-04"), 3);
+assert.equal(deliveryDays("2026-05-04", "2026-05-01"), null, "negative duration ignored");
+assert.equal(deliveryDays("2026-01-01", "2026-06-01"), null, "duration > 90 days ignored");
+assert.equal(deliveryDays("2026-05-01", null), null);
 
-// Branch, status, type, device, payment
+// Attendant, branch, status, type, device, payment
+assert.equal(normalizeAttendant("TOMY"), "Tomy");
+assert.equal(normalizeAttendant("  seba  "), "Seba");
+assert.equal(normalizeAttendant("persona   a"), "Persona A");
+assert.equal(normalizeAttendant("  "), null);
+assert.equal(normalizeAttendant("-"), null);
+assert.equal(branchFromAttendant("Tomy"), "norte");
+assert.equal(branchFromAttendant("SEBA"), "sur");
+assert.equal(branchFromAttendant("Otro"), null);
+assert.equal(branchFromAttendant(null), null);
+
 for (const v of ["sur", "Zona Sur", "AGUARAY", " zona  sur "]) assert.equal(normalizeBranch(v), "sur", v);
 for (const v of ["norte", "ZONA NORTE", "Universidad Católica", "barrio univ", "Barrio Universidad Catolica"]) {
   assert.equal(normalizeBranch(v), "norte", v);
@@ -64,13 +82,16 @@ assert.equal(normalizeDispositivo("PC ESCRITORIO"), "pc");
 assert.equal(normalizeDispositivo(""), null);
 assert.equal(normalizeMedioPago("Transferencia"), "transferencia");
 assert.equal(normalizeMedioPago("Efectivo"), "efectivo");
+assert.equal(normalizeMedioPago("Transferencia/Efectivo"), "mixto");
+assert.equal(normalizeMedioPago("Transferencia/efectivo"), "mixto");
+assert.equal(normalizeMedioPago("efectivo / transferencia"), "mixto");
 assert.equal(normalizeMedioPago(""), null);
 
-// Old tab: no branch/device columns. Contains a blank row, device-only row, Total row and a Sin empezar job.
+// Old tab: no branch/device columns. Contains a blank row, device-only row, Total row and an Omitida job.
 const sep24 = [
   "Trabajo/s,Descripción,Estado,Nombre Cliente,Monto,Medio de Pago,Fecha de inicio,Fecha de entrega,MES",
-  'Mantenimiento,x,Completada,Cliente Falso Uno,"$24.500,00",Transferencia,30/09/24,,SEP',
-  "Varios,x,Completada,Cliente Falso Dos,90000,Efectivo,15/09/24,,SEP",
+  'Mantenimiento,x,Completada,Cliente Falso Uno,"$24.500,00",Transferencia,30/09/24,02/10/24,SEP',
+  "Varios,x,Completada,Cliente Falso Dos,90000,Efectivo,15/09/24,18/09/24,SEP",
   ",,,,,,,,",
   "NOTEBOOK,,,,,,,,",
   'Diagnóstico,x,Omitida,Cliente Falso Tres,"$ 50,000",,2/9/24,,SEP',
@@ -78,18 +99,26 @@ const sep24 = [
 ].join("\n");
 // Repeats September 2024, columns in another order, plus new rows with the newer columns
 const rp1024 = [
-  "Fecha de inicio,Estado,Monto,Nombre Cliente,Trabajo/s,Medio de Pago,Atendido Por,Dispositivo,Sucursal",
-  "30/09/24,Completada,24500,Cliente Falso Uno,Mantenimiento,Transferencia,,,",
-  "15/09/24,Completada,90000,Cliente Falso Dos,Varios,Efectivo,,,",
-  "2/9/24,Omitida,50000,Cliente Falso Tres,Diagnóstico,,,,",
-  "5/10/24,En curso,15000,Cliente Falso Cuatro,Ensamble,,Persona B,PC ESCRITORIO,Zona Norte",
-  "6/10/24,Completada,10000,Cliente Falso Cinco,Diagnóstico,Efectivo,Persona A,NOTEBOOK,aguaray",
+  "Fecha de inicio,Fecha de entrega,Estado,Monto,Nombre Cliente,Trabajo/s,Medio de Pago,Atendido Por,Dispositivo,Sucursal",
+  "30/09/24,02/10/24,Completada,24500,Cliente Falso Uno,Mantenimiento,Transferencia,,,",
+  "15/09/24,18/09/24,Completada,90000,Cliente Falso Dos,Varios,Efectivo,,,",
+  "2/9/24,,Omitida,50000,Cliente Falso Tres,Diagnóstico,,,,",
+  "5/10/24,,En curso,15000,Cliente Falso Cuatro,Ensamble,,Persona B,PC ESCRITORIO,Zona Norte",
+  "6/10/24,07/10/24,Completada,10000,Cliente Falso Uno,Diagnóstico,Efectivo,Persona A,NOTEBOOK,aguaray",
+].join("\n");
+// Attendant-based branch derivation + explicit override + mixed payment + pending revenue
+const rp525 = [
+  "Fecha de inicio,Fecha de entrega,Estado,Monto,Nombre Cliente,Trabajo/s,Medio de Pago,Atendido Por,Dispositivo,Sucursal",
+  "1/5/25,3/5/25,Completada,20000,Cliente Falso Nueve,Mantenimiento,Transferencia/Efectivo,TOMY,PC ESCRITORIO,",
+  "4/5/25,1/5/25,Completada,10000,Cliente Falso Diez,Diagnóstico,Efectivo,SEBA,NOTEBOOK,",
+  "5/5/25,6/5/25,Completada,15000,Cliente Falso Once,Diagnóstico,Transferencia,TOMY,NOTEBOOK,Aguaray",
+  "6/5/25,,Sin empezar,8000,Cliente Falso Doce,Varios,,seba,PC ESCRITORIO,",
 ].join("\n");
 // A month whose sheet total is inconsistent: only rows count
 const rp326 = [
-  "Fecha de inicio,Estado,Monto,Trabajo/s",
-  "3/3/26,Completada,10000,Mantenimiento",
-  "9/3/26,Completada,5000,Diagnóstico",
+  "Fecha de inicio,Fecha de entrega,Estado,Monto,Trabajo/s",
+  "3/3/26,3/3/26,Completada,10000,Mantenimiento",
+  "9/3/26,11/3/26,Completada,5000,Diagnóstico",
   "Total del Mes,,24000,",
 ].join("\n");
 
@@ -97,44 +126,76 @@ const a = parseJobsCsv(sep24);
 assert.equal(a.jobs.length, 3, "blank, device-only and total rows skipped");
 assert.equal(a.jobs[1].tipo, "Sin especificar");
 assert.equal(a.jobs[0].medioPago, "transferencia");
+assert.equal(a.jobs[0].fechaEntrega, "2024-10-02");
 const b = parseJobsCsv(rp1024);
 assert.equal(b.jobs.length, 5);
 assert.equal(b.jobs[3].sucursal, "norte");
 assert.equal(b.jobs[3].dispositivo, "pc");
 assert.equal(b.jobs[3].atendidoPor, "Persona B");
+const c = parseJobsCsv(rp525);
+assert.equal(c.jobs[0].atendidoPor, "Tomy", "attendant normalized to title case");
+assert.equal(c.jobs[0].sucursal, "norte", "Tomy derives Zona Norte when Sucursal is empty");
+assert.equal(c.jobs[0].medioPago, "mixto", "Transferencia/Efectivo maps to mixto");
+assert.equal(c.jobs[1].atendidoPor, "Seba");
+assert.equal(c.jobs[1].sucursal, "sur", "Seba derives Zona Sur when Sucursal is empty");
+assert.equal(c.jobs[2].sucursal, "sur", "explicit Sucursal overrides Atendido Por");
+assert.equal(c.jobs[3].sucursal, "sur");
 
-const merged = mergeTabs([a, b, parseJobsCsv(rp326)]);
-assert.equal(merged.length, 7, "september repeated in RP-10-24 is dropped");
+const merged = mergeTabs([a, b, c, parseJobsCsv(rp326)]);
+assert.equal(merged.length, 11, "september repeated in RP-10-24 is dropped");
 
 const data = buildIndicators(merged);
 const all = data.summaries.todas;
 assert.equal(data.hasBranchData, true);
 assert.equal(data.unassignedJobs, 5);
-assert.equal(all.revenue, 24500 + 90000 + 10000 + 10000 + 5000, "only Completada counts; sheet total ignored");
-assert.equal(all.completedJobs, 5);
-assert.equal(all.avgTicket, Math.round(139500 / 5));
-assert.equal(data.summaries.sur.revenue, 10000);
-assert.equal(data.summaries.norte.revenue, 0, "En curso is not revenue");
-// transfer 24500 vs cash 90000 + 10000
-assert.equal(all.transferPct, Math.round((24500 / (24500 + 100000)) * 100));
+assert.equal(all.revenue, 24500 + 90000 + 10000 + 20000 + 10000 + 15000 + 10000 + 5000, "only Completada counts; sheet total ignored");
+assert.equal(all.pendingRevenue, 15000 + 8000, "pendingRevenue counts en-curso and sin-empezar only");
+assert.equal(all.completedJobs, 8);
+assert.equal(all.avgTicket, Math.round(184500 / 8));
+// Valid delivery samples: sep24 (2d, 3d), rp1024 (1d), rp525 (2d, invalid -3d skipped, 1d), rp326 (0d, 2d)
+assert.equal(all.deliverySampleSize, 7);
+assert.equal(all.avgDeliveryDays, Math.round(((2 + 3 + 1 + 2 + 1 + 0 + 2) / 7) * 10) / 10);
+assert.equal(data.summaries.sur.revenue, 10000 + 10000 + 15000);
+assert.equal(data.summaries.norte.revenue, 20000, "En curso is not revenue");
+// transfer 24500 + 15000 vs cash 90000 + 10000 + 10000 (mixto tracked separately)
+assert.equal(all.transferPct, Math.round((39500 / (39500 + 110000)) * 100));
+assert.ok(all.byMedioPago.some((m) => m.name === "Mixto" && m.jobs === 1 && m.revenue === 20000));
 assert.equal(all.perMonth["2024-09"].revenue, 114500);
 assert.equal(all.byTipo[0].name, "Sin especificar");
 assert.deepEqual(all.byMonth.map((m) => m.month).slice(0, 2), ["2024-09", "2024-10"]);
+assert.equal(all.byMonth[0].completedJobs, 2);
+assert.equal(all.byMonth[0].avgTicket, Math.round(114500 / 2));
 assert.equal(all.byMonth.at(-1)?.month, "2026-03");
 assert.equal(all.byMonth.length, 19, "months without data are zero-filled");
 assert.equal(all.byMonth[5].jobs, 0);
+assert.equal(all.byMonth[5].completedJobs, 0);
+assert.equal(all.byMonth[5].avgTicket, null);
 
-// The browser payload must hold aggregates only
+// Repeat customers (Cliente Falso Uno appears twice)
+assert.equal(all.uniqueCustomers, 8);
+assert.equal(all.returningCustomers, 1);
+assert.equal(all.repeatCustomerPct, Math.round((1 / 8) * 100));
+
+// The browser payload must hold aggregates only (no names, phones, or hashes)
 const payload = JSON.stringify(data);
 assert.ok(!payload.includes("Cliente Falso"), "no customer names in the aggregates");
+for (const job of merged) {
+  if (job.customerHash) assert.ok(!payload.includes(job.customerHash), "no customer hashes in the aggregates");
+}
 
 // Gaps / empty / headerless input never throw
 const empty = buildIndicators(mergeTabs([parseJobsCsv(""), parseJobsCsv("a,b\n1,2")]));
 assert.equal(empty.summaries.todas.totalJobs, 0);
+assert.equal(empty.summaries.todas.pendingRevenue, 0);
 assert.equal(empty.summaries.todas.avgTicket, null);
+assert.equal(empty.summaries.todas.avgDeliveryDays, null);
+assert.equal(empty.summaries.todas.deliverySampleSize, 0);
+assert.equal(empty.summaries.todas.repeatCustomerPct, null);
 assert.equal(empty.summaries.todas.transferPct, null);
 assert.deepEqual(empty.summaries.todas.byMonth, []);
 assert.equal(buildIndicators(SAMPLE_JOBS).summaries.todas.totalJobs, SAMPLE_JOBS.length);
+assert.equal(buildIndicators(SAMPLE_JOBS).summaries.norte.totalJobs, 3);
+assert.equal(buildIndicators(SAMPLE_JOBS).summaries.sur.totalJobs, 3);
 
 // Real structure (invented data): merged title above the headers, header row shifted down,
 // combined "Nombre Cliente/ Telefono", Dispositivo / Atendido Por / Sucursal, device-only and total rows
@@ -156,6 +217,7 @@ assert.equal(sh.jobs[1].sucursal, "norte");
 assert.equal(sh.jobs[2].sucursal, null);
 assert.equal(sh.jobs[0].monto, 20000);
 assert.equal(sh.jobs[0].fecha, "2025-05-06");
+assert.equal(sh.jobs[0].fechaEntrega, "2025-05-08");
 assert.ok(!JSON.stringify(buildIndicators(sh.jobs)).includes("3870000"), "no phones in aggregates");
 assert.equal(normHeader("Nombre Cliente / Telefono"), "nombre cliente/telefono");
 assert.equal(normHeader(" Teléfono "), "telefono");
@@ -206,8 +268,6 @@ assert.equal(strictest({ fails: 1, until: 9 }, { fails: 4, until: 2 }).fails, 4)
 recordSuccess("ip-test");
 assert.equal(getAttempts("ip-test").fails, 0);
 
-console.log("verify-indicators: ok");
-
 const sameDay = [
   "Fecha de inicio,Estado,Monto,Nombre Cliente,Trabajo/s",
   "1/5/26,Completada,10000,Cliente Inventado A,Diagnóstico",
@@ -218,4 +278,6 @@ const second = parseJobsCsv(sameDay + "\n1/5/26,Completada,10000,Cliente Inventa
 assert.equal(mergeTabs([first, second]).length, 3, "different customers on the same day are preserved");
 const repeated = parseJobsCsv(sameDay + "\n1/5/26,Completada,10000,Cliente Inventado A,Diagnóstico");
 assert.equal(mergeTabs([first, repeated]).length, 3, "identical row multiplicity is preserved");
-assert.ok(!JSON.stringify(first).includes("Cliente Inventado"), "customer identity only survives as server hash");
+assert.ok(!JSON.stringify(buildIndicators(first.jobs)).includes("Cliente Inventado"), "customer identity never leaves server");
+
+console.log("verify-indicators: ok");

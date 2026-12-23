@@ -5,7 +5,7 @@ Landing y catálogo de servicios de **Radaz PC** (Salta Capital, Argentina), con
 ## Stack
 
 - Next.js 16 (App Router en `app/`), React 19, Tailwind CSS 4 y TypeScript.
-- Sin base de datos: Google Sheets (solo servidor) + autenticación de administrador con `scrypt` y cookie firmada.
+- Sin base de datos: Google Sheets (solo servidor) + autenticación de administrador con `PBKDF2-SHA256` (`WebCrypto`) y cookie firmada.
 - Despliegue en Cloudflare Workers con OpenNext (`@opennextjs/cloudflare`), caché incremental en R2 y medios públicos en `media.radazpc.com`.
 
 ## Desarrollo local

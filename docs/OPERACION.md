@@ -21,11 +21,11 @@ Si Google falla o el formato no es válido, el sitio usa `src/lib/services.fallb
 
 Entrar por `/acceso/<ADMIN_PATH>` (la ruta `/admin` no existe y devuelve 404; `/indicadores` sin sesión también devuelve 404 sin delatar el acceso, y `robots.txt` no lista rutas privadas). Tras autenticarse se abre `/indicadores` con el último mes registrado seleccionado. Se pueden cambiar el mes y la sucursal, consultar ingresos de trabajos completados, cantidad de trabajos, ticket promedio y distribución por servicio, dispositivo, pago y persona que atendió.
 
-Los períodos se asignan por **fecha de inicio**, no por fecha de cobro. Los importes incluyen solo estado `Completada`. No se calculan gastos ni ganancia neta porque la fuente actual registra trabajos/pagos. Los meses sin filas aparecen como `Sin registros`.
+Los períodos se asignan por **fecha de inicio**, no por fecha de cobro. Los importes incluyen solo estado `Completada`. No se calculan gastos ni ganancia neta porque la fuente actual registra trabajos/pagos. Los meses sin filas aparecen como `Sin registros`. También se calculan monto en curso/pendiente, tiempo promedio de entrega (`Fecha de inicio` → `Fecha de entrega` entre 0 y 90 días), medio de pago `Mixto` (`Transferencia/Efectivo`), variación porcentual vs. mes anterior y tasa anónima de clientes recurrentes.
 
-La lectura se renueva en segundo plano con las visitas después de 15 minutos. Si alguna pestaña existente no puede descargarse, no se presenta una suma parcial como completa. Los datos brutos se procesan en el servidor; el navegador recibe solo agregados. La identidad del cliente se utiliza únicamente como huella para evitar duplicados entre pestañas, conservando trabajos distintos con la misma fecha e importe.
+La lectura se renueva en segundo plano con las visitas después de 15 minutos. Si alguna pestaña existente no puede descargarse, no se presenta una suma parcial como completa. Los datos brutos se procesan en el servidor; el navegador recibe solo agregados. La identidad del cliente se utiliza únicamente como huella anónima en el servidor (para evitar duplicados entre pestañas y calcular recurrencia); ni nombres, ni teléfonos, ni huellas llegan al navegador.
 
-No se deduce la sucursal por quién atendió. Para separar Aguaray y Zona Norte hay que completar una columna `Sucursal` o `Zona`; las filas antiguas sin dato quedan en `Sin asignar`.
+Los nombres de `Atendido Por` se normalizan (`Tomy`, `Seba`). Si una fila tiene columna `Sucursal` o `Zona` se respeta ese valor; si no está cargada, se deriva automáticamente desde `Atendido Por` (`Tomy` → Zona Norte, `Seba` → Zona Sur). Las filas históricas sin sucursal ni técnico quedan en `Sin asignar`.
 
 La protección del panel no cambia los permisos de Google: las planillas compartidas por enlace conservan ese acceso. Para restringir el registro de clientes en Google será necesario agregar autenticación de servicio del servidor antes de quitarle el acceso por enlace.
 
@@ -34,7 +34,7 @@ La protección del panel no cambia los permisos de Google: las planillas compart
 La versión actual tiene una cuenta administradora compartida, configurada por servidor:
 
 - `ADMIN_USERNAME`: usuario.
-- `ADMIN_PASSWORD_HASH`: huella `scrypt` con sal aleatoria, sin contraseña en texto plano.
+- `ADMIN_PASSWORD_HASH`: huella `PBKDF2-SHA256` (`WebCrypto`, compatible con el límite de CPU de Cloudflare Workers Free) con sal aleatoria, sin contraseña en texto plano.
 - `ADMIN_SESSION_SECRET`: secreto aleatorio para firmar sesiones.
 - `ADMIN_PATH`: segmento secreto de la URL de acceso (`/acceso/<ADMIN_PATH>`, entre 8 y 64 caracteres `[A-Za-z0-9_-]`).
 

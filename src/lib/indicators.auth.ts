@@ -1,22 +1,38 @@
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const AUTH_COOKIE = "radaz_admin";
 export const SESSION_SECONDS = 8 * 60 * 60;
-const HASH_PATTERN = /^scrypt:([a-f0-9]{32}):([a-f0-9]{128})$/;
+const PBKDF2_ITERATIONS = 100_000;
+const MIN_PBKDF2_ITERATIONS = 10_000;
+const MAX_PBKDF2_ITERATIONS = 100_000;
+const HASH_PATTERN = /^pbkdf2:(\d{5,6}):([a-f0-9]{32}):([a-f0-9]{64})$/;
 const ADMIN_PATH_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const encoder = new TextEncoder();
 
-function derive(password: string, salt: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, key) => {
-      if (error) reject(error); else resolve(key);
-    });
-  });
+function parseHash(raw: string | undefined): { iterations: number; salt: string; hash: string } | null {
+  const match = HASH_PATTERN.exec(raw ?? "");
+  if (!match) return null;
+  const iterations = Number(match[1]);
+  if (!Number.isInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS || iterations > MAX_PBKDF2_ITERATIONS) {
+    return null;
+  }
+  return { iterations, salt: match[2], hash: match[3] };
+}
+
+async function derive(password: string, saltHex: string, iterations: number): Promise<Buffer> {
+  const key = await globalThis.crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await globalThis.crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: Buffer.from(saltHex, "hex"), iterations },
+    key,
+    256,
+  );
+  return Buffer.from(bits);
 }
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
   // Colons avoid dotenv's variable expansion of "$" in local and hosting configuration.
-  return `scrypt:${salt}:${(await derive(password, salt)).toString("hex")}`;
+  return `pbkdf2:${PBKDF2_ITERATIONS}:${salt}:${(await derive(password, salt, PBKDF2_ITERATIONS)).toString("hex")}`;
 }
 
 export function adminPathConfigured(): boolean {
@@ -30,14 +46,18 @@ export function adminPathMatches(candidate: string): boolean {
 }
 
 export function authConfigured(): boolean {
-  return Boolean(process.env.ADMIN_USERNAME?.trim() && HASH_PATTERN.test(process.env.ADMIN_PASSWORD_HASH ?? "") &&
-    (process.env.ADMIN_SESSION_SECRET?.length ?? 0) >= 64);
+  return Boolean(
+    process.env.ADMIN_USERNAME?.trim() &&
+      parseHash(process.env.ADMIN_PASSWORD_HASH) &&
+      (process.env.ADMIN_SESSION_SECRET?.length ?? 0) >= 64,
+  );
 }
 
 export async function passwordMatches(candidate: string): Promise<boolean> {
   if (!authConfigured() || !candidate || Buffer.byteLength(candidate) > 1024) return false;
-  const match = HASH_PATTERN.exec(process.env.ADMIN_PASSWORD_HASH!)!;
-  return timingSafeEqual(await derive(candidate, match[1]), Buffer.from(match[2], "hex"));
+  const parsed = parseHash(process.env.ADMIN_PASSWORD_HASH);
+  if (!parsed) return false;
+  return timingSafeEqual(await derive(candidate, parsed.salt, parsed.iterations), Buffer.from(parsed.hash, "hex"));
 }
 
 export function usernameMatches(candidate: string): boolean {

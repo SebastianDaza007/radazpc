@@ -198,7 +198,10 @@ export type ParsedTab = { jobs: Job[]; keys: string[] };
  * "Total del Mes" rows and rows without a valid date, so sheet totals are ignored.
  */
 export function parseJobsCsv(csv: string): ParsedTab {
-  const rows = parseCsv(csv);
+  return parseJobRows(parseCsv(csv));
+}
+
+export function parseJobRows(rows: string[][]): ParsedTab {
   const headerAt = rows.findIndex((r) => {
     const c = findColumns(r);
     return c.fecha !== undefined && (c.monto !== undefined || c.estado !== undefined);

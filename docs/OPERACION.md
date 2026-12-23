@@ -5,7 +5,7 @@
 - Precios públicos: `PRICES_SHEET_ID` y `PRICES_SHEET_GID` identifican la pestaña `PRECIOS_RADAZPC`. Se lee directamente su CSV exportado, sin crear una pestaña WEB ni editar precios en el código.
 - Indicadores privados: `INDICATORS_SHEET_ID` identifica el registro de pagos. El servidor descubre las pestañas existentes `RP-MM-AA` o `RP-M-AA`, desde agosto de 2024 hasta el mes actual. `Trabajos` queda excluida.
 
-La configuración real está en `.env.local`, excluida de Git. `.env.example` lista únicamente esas 13 variables (vacías) como referencia para desarrollo local. En el hosting se cargan solo las variables de runtime (`PRICES_*`, `INDICATORS_*`, `ADMIN_*`). Nunca usar prefijos `NEXT_PUBLIC_` para estos valores.
+La configuración real está en `.env.local`, excluida de Git. `.env.example` lista las variables de referencia para desarrollo local (13 obligatorias + 2 opcionales recomendadas de Service Account para cerrar la planilla de indicadores). En el hosting se cargan solo las variables de runtime (`PRICES_*`, `INDICATORS_*`, `ADMIN_*` y, si están configuradas, `GOOGLE_SERVICE_ACCOUNT_*`). Nunca usar prefijos `NEXT_PUBLIC_` para estos valores.
 
 ## Actualización de precios
 
@@ -27,7 +27,7 @@ La lectura se renueva en segundo plano con las visitas después de 15 minutos. S
 
 Los nombres de `Atendido Por` se normalizan (`Tomy`, `Seba`). Si una fila tiene columna `Sucursal` o `Zona` se respeta ese valor; si no está cargada, se deriva automáticamente desde `Atendido Por` (`Tomy` → Zona Norte, `Seba` → Zona Sur). Las filas históricas sin sucursal ni técnico quedan en `Sin asignar`.
 
-La protección del panel no cambia los permisos de Google: las planillas compartidas por enlace conservan ese acceso. Para restringir el registro de clientes en Google será necesario agregar autenticación de servicio del servidor antes de quitarle el acceso por enlace.
+La protección del panel no cambia por sí sola los permisos de Google. Para pasar la planilla del registro de clientes a **Restringido** en Google Drive, cargar `GOOGLE_SERVICE_ACCOUNT_EMAIL` y `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` (con saltos `\n` escapados en una línea): el servidor firma un JWT RS256 con WebCrypto (`src/lib/google-auth.ts`) y lee las pestañas directamente por **Google Sheets API v4** (`batchGet`, solo lectura), sin depender del enlace público ni del HTML de `/edit`. Mientras esas dos variables no estén definidas, mantiene el respaldo por enlace compartido.
 
 ## Administrador sin base de datos
 
@@ -86,7 +86,7 @@ El sitio corre en un Worker de Cloudflare con el adaptador OpenNext (`@opennextj
 - `open-next.config.ts`: caché incremental en R2 (`radazpc-cache`, binding `NEXT_INC_CACHE_R2_BUCKET`) y cola en Durable Objects (`DOQueueHandler`) para revalidar `"use cache"`/`cacheLife`.
 - `wrangler.jsonc`: Worker `radazpc`, binding de assets, bucket de caché, `workers_dev: false`, `preview_urls: false` y Custom Domains `radazpc.com` y `www.radazpc.com`.
 - `public/_headers`: `/_next/static/*` con caché inmutable de un año.
-- `next.config.ts`: `images.unoptimized: true`, `poweredByHeader: false` y cabeceras de seguridad (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS y CSP con `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`).
+- `next.config.ts`: `images.unoptimized: true`, `poweredByHeader: false` y cabeceras de seguridad (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS y CSP acotada: `default-src 'self'`, `script-src 'self' 'unsafe-inline'`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' https://media.radazpc.com data:`, `font-src 'self'`, `connect-src 'self'` en producción, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'` y `upgrade-insecure-requests` en producción).
 
 Comandos:
 
@@ -98,7 +98,7 @@ npm run cf:preview                 # build + preview local en workerd
 npm run cf:deploy                  # build + caché R2 + deploy al Worker
 ```
 
-`npm run cf:deploy` (`scripts/cf-deploy.mts`) compila con OpenNext, sube las entradas de `.open-next/cache` (incluyendo `__fetch`) a `radazpc-cache` mediante `wrangler r2 object put` (evita el poblado remoto con workerd que en Windows puede colgarse) y despliega el Worker con `wrangler deploy`. Carga como secrets de runtime únicamente `PRICES_*`, `INDICATORS_*` y `ADMIN_*` desde `.env.local` (mediante un archivo temporal que se elimina al finalizar); `IG_ACCESS_TOKEN` y las claves de R2 quedan solo en local.
+`npm run cf:deploy` (`scripts/cf-deploy.mts`) compila con OpenNext, sube las entradas de `.open-next/cache` (incluyendo `__fetch`) a `radazpc-cache` mediante `wrangler r2 object put` (evita el poblado remoto con workerd que en Windows puede colgarse) y despliega el Worker con `wrangler deploy`. Carga como secrets de runtime únicamente `PRICES_*`, `INDICATORS_*`, `ADMIN_*` y, si están configuradas, `GOOGLE_SERVICE_ACCOUNT_*` desde `.env.local` (mediante un archivo temporal que se elimina al finalizar); `IG_ACCESS_TOKEN` y las claves de R2 quedan solo en local.
 
 Dominio: los Custom Domains requieren que `radazpc.com` esté como zona en Cloudflare. Se recomienda además configurar en Cloudflare una Redirect Rule (`www.radazpc.com` → `radazpc.com`, 301) y una regla de WAF Rate Limiting sobre `/acceso/*`.
 

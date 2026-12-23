@@ -20,16 +20,16 @@ export const RATINGS_DATE = "14/10/2026";
 
 export const branches: Branch[] = [
   {
-    id: "aguaray",
-    name: "Sucursal Aguaray",
-    street: "Aguaray 26",
-    address: "Aguaray 26, Salta",
+    id: "zs",
+    name: "Sucursal Zona Sur",
+    street: "Barrio Pablo Saravia",
+    address: "Aguaray 26, entre Mar Rojo y Mar Arábigo Salta",
     phone: "0387 565-9971",
     whatsapp: "5493875659971",
     rating: 5,
     reviewCount: 100,
     closes: "Cierra a las 23:00",
-    maps: "https://share.google/foh3FmaJg60LdA0tW",
+    maps: "https://maps.app.goo.gl/KpkHbgqHUiJkvsgG8",
     mapSeed: 3,
     reviews: [
       "Excelente servicio, rápido y efectivo.",
@@ -38,7 +38,7 @@ export const branches: Branch[] = [
     ],
   },
   {
-    id: "norte",
+    id: "zn",
     name: "Sucursal Zona Norte",
     street: "Barrio Universidad Católica",
     address:
@@ -48,7 +48,7 @@ export const branches: Branch[] = [
     rating: 5,
     reviewCount: 58,
     closes: "Cierra a las 23:00",
-    maps: "https://share.google/1ElvXF3u6CROHY2Il",
+    maps: "https://maps.app.goo.gl/ABKnF51QQJ6NS5zS8",
     mapSeed: 7,
     reviews: [
       "Excelente atención, me hicieron cambio de pasta en CPU y GPU.",

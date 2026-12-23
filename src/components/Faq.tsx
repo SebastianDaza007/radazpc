@@ -19,15 +19,17 @@ function buildFaq(catalog: PriceCatalog): [string, string][] {
   const used = money(catalog, "used");
 
   return [
+    ["¿Cuánto tarda el mantenimiento completo?", "Entre 1 y 3 días hábiles, según la carga de trabajo."],
     [
       "¿Qué incluye el mantenimiento completo?",
-      "Limpieza del gabinete completo, orden de cables y cambio de pasta térmica Arctic MX-4 en el procesador. Incluye la placa de video. Si preferís el básico, queda afuera la placa de video.",
+      "Limpieza del gabinete completo, orden de cables y cambio de pasta térmica Arctic MX-4/MX-6 segun el procesador. Incluye la placa de video. Si preferís el clasico, queda afuera la placa de video, incluyendo todo lo demas.",
     ],
     [
       "¿Por qué la limpieza de GPU tiene distintos precios?",
       `El valor cambia según la generación de la placa${gpuRange ? `: va de ${gpuRange}` : ""}. Si necesita cambio de thermal pads, esos se cotizan aparte.`,
     ],
-    ["¿Con qué pasta térmica trabajan?", "Con Arctic MX-4 o ID-Cooling Frost X25, según el servicio."],
+    ["¿Con qué pasta térmica trabajan?", "Con Arctic MX-4 o Arctic MX-6, según el servicio."],
+    ["¿Con que marca de thermalpads trabajan?", "Usamos Thermal Grizzly TG Putty. Es una masilla térmica moldeable que se adapta al milímetro a las memorias y VRM, asegurando mucho mejor contacto y transferencia de calor sin problemas de espesor."],
     [
       "¿Puedo llevar mis componentes para que me armen la PC?",
       `Sí.${asm ? ` El ensamblaje con componentes ya comprados cuesta ${asm}.` : ""}${asmp ? ` Si además cambiamos la pasta de fábrica por Arctic MX-4, son ${asmp}.` : ""} Consultanos por WhatsApp y lo confirmamos.`,
@@ -42,7 +44,7 @@ function buildFaq(catalog: PriceCatalog): [string, string][] {
     ],
     [
       "¿Dónde los encuentro?",
-      `En ${branches[0].street} y en ${branches[1].street} (Zona Norte), en Salta. Las dos sucursales promedian ${formatRating(averageRating)} estrellas en Google.`,
+      `En ${branches[0].name.replace("Sucursal ", "")} (${branches[0].address}) y ${branches[1].name.replace("Sucursal ", "")} (${branches[1].address}). Las dos sucursales promedian ${formatRating(averageRating)} estrellas en Google.`,
     ],
   ];
 }

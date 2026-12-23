@@ -36,8 +36,24 @@ assert.equal(q.usd, 20);
 assert.match(q.rangeText, /o más$/);
 const msg = buildQuoteMessage(q);
 assert.ok(msg.includes(q.rangeText.replace(/^Desde/, "desde")));
+assert.ok(msg.includes("US$ 20"));
 assert.ok(msg.includes("Limpieza de GPU"));
 assert.equal(priceLabel(FALLBACK_CATALOG.groups[1].items.at(-1)!).value, "Consultar");
+
+// USD-only quote must never display "$ 0"
+const usdOnly = computeQuote(FALLBACK_CATALOG, ["oem10"]);
+assert.equal(usdOnly.lo, 0);
+assert.equal(usdOnly.hi, 0);
+assert.equal(usdOnly.usd, 20);
+assert.equal(usdOnly.rangeText, "US$ 20");
+assert.equal(usdOnly.totalText, "US$ 20");
+assert.ok(!buildQuoteMessage(usdOnly).includes("$ 0"));
+assert.ok(buildQuoteMessage(usdOnly).includes("US$ 20"));
+
+// Empty quote builds a clean general inquiry without "$ 0"
+const emptyQuote = computeQuote(FALLBACK_CATALOG, []);
+assert.ok(!buildQuoteMessage(emptyQuote).includes("$ 0"));
+assert.ok(!buildQuoteMessage(emptyQuote).includes("sin servicios elegidos"));
 
 console.log("verify-prices: ok");
 
@@ -63,6 +79,9 @@ assert.equal(find("oem10").currency, "USD");
 assert.equal(find("oem10").min, 20);
 assert.equal(find("custom").min, undefined);
 assert.notEqual(find("w7").id, find("w8").id);
+assert.equal(find("w8").name, "Windows 8 optimizado");
+assert.equal(find("w7").name, "Windows 7 optimizado");
+assert.ok(!find("w8").description.toLowerCase().includes("widows"));
 const changed = parsePricesCsv(list.replace("$12,000", "$18,000"), GROUP_META);
 assert.equal(computeQuote(changed, ["diag"]).hi, 18000, "a Sheet price change updates the quote");
 assert.throws(() => parsePricesCsv(list.replace("27500-35000", "35000-27500"), GROUP_META));

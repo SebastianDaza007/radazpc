@@ -12,7 +12,12 @@
     "verify:indicators": "node scripts/verify-indicators.mts",
     "verify:auth": "node scripts/verify-auth.mts",
     "verify:sheets": "node --env-file=.env.local scripts/verify-sheets.mts",
-    "admin:setup": "node scripts/setup-admin.mts"
+    "verify:instagram": "node scripts/verify-instagram.mts",
+    "sync:instagram": "node --env-file=.env.local scripts/sync-instagram.mts",
+    "admin:setup": "node scripts/setup-admin.mts",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy": "node scripts/cf-deploy.mts"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -20,13 +25,17 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.20",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "aws4fetch": "^1.0.20",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.176.0"
   }
 }

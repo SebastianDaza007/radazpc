@@ -38,7 +38,7 @@ export default function Services({ catalog }: { catalog: PriceCatalog }) {
                   <div key={item.id} className={`row${quoteOnly ? " row-static" : ""}`}>
                     <div>
                       <h4>{item.name}</h4>
-                      {item.description && <p>{item.description}</p>}
+                      {item.description && item.description !== item.name && <p>{item.description}</p>}
                     </div>
                     <div className="price">
                       {price.value}

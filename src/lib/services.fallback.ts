@@ -57,7 +57,8 @@ export const FALLBACK_CATALOG: PriceCatalog = {
       items: [
         item("w11", "Windows 10 LTSC / 11 Pro con optimización", "Instalación y optimización del sistema operativo.", { min: 35000 }),
         item("w11o", "Windows 10/11 Pro, optimización y Office 2024", "Sistema operativo optimizado más Office 2024, con licencia digital.", { min: 50000 }),
-        item("w78", "Windows 7 u 8 optimizado", "Libre de bloatware, con mínimos procesos y consumo del sistema al mínimo.", { min: 20000 }),
+        item("w8", "Windows 8 optimizado", "Libre de bloatware, con mínimos procesos y consumo del sistema al mínimo.", { min: 20000 }),
+        item("w7", "Windows 7 optimizado", "Libre de bloatware, con mínimos procesos y consumo del sistema al mínimo.", { min: 20000 }),
         item("lic", "Licencia de Windows 10/11 digital", "Licencia digital para tu equipo.", { min: 10000 }),
         item("oem10", "Licencia de Windows 10 OEM", "Se cotiza según el momento.", { min: 20, currency: "USD", ask: true }),
         item("oem11", "Licencia de Windows 11 OEM", "Se cotiza según el momento.", { min: 30, currency: "USD", ask: true }),

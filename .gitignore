@@ -41,5 +41,13 @@ yarn-error.log*
 next-env.d.ts
 !.env.example
 
+# Cloudflare / OpenNext
+/.open-next/
+/.wrangler/
+.dev.vars*
+
+# Copias locales de Instagram (sin R2 configurado). En producción van a R2.
+/public/instagram/
+
 # Generado por la herramienta de skills, no se versiona
 .atl/

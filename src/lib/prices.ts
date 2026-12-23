@@ -10,21 +10,29 @@ import { readSheetCsv } from "./sheets.ts";
  */
 export async function getPrices(): Promise<PriceCatalog> {
   "use cache";
-  cacheLife({ stale: 300, revalidate: 600, expire: 86400 });
 
   const url = process.env.PRICES_CSV_URL;
   const sheetId = process.env.PRICES_SHEET_ID;
   const gid = process.env.PRICES_SHEET_GID;
-  if (!url && !(sheetId && gid)) return FALLBACK_CATALOG;
+  if (!url && !(sheetId && gid)) {
+    // expire < 300 keeps missing-env fallback out of static CI prerenders and retries fast at runtime.
+    cacheLife({ stale: 30, revalidate: 30, expire: 60 });
+    return FALLBACK_CATALOG;
+  }
   try {
-    if (url) {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000), cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return parsePricesCsv(await res.text(), GROUP_META);
-    }
-    return parsePricesCsv(await readSheetCsv(sheetId!, gid!), GROUP_META);
+    const csv = url
+      ? await (async () => {
+          const res = await fetch(url, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.text();
+        })()
+      : await readSheetCsv(sheetId!, gid!);
+    const catalog = parsePricesCsv(csv, GROUP_META);
+    cacheLife({ stale: 300, revalidate: 600, expire: 86400 });
+    return catalog;
   } catch (error) {
     console.error("[prices] no se pudo actualizar; usando catálogo de respaldo", error instanceof Error ? error.name : "Error");
+    cacheLife({ stale: 30, revalidate: 30, expire: 60 });
     return FALLBACK_CATALOG;
   }
 }

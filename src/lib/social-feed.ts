@@ -11,6 +11,16 @@ type RawFeed = { updatedAt?: string | null; posts?: Partial<FeedPost>[] };
 
 const RAW_FEED = instagramRaw as RawFeed;
 
+function safeHttpsUrl(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 function normalizePost(post: Partial<FeedPost>): FeedPost | null {
   if (!post || typeof post.id !== "string" || typeof post.slug !== "string" || !post.cover) return null;
   const items = Array.isArray(post.items) ? post.items : [];
@@ -18,7 +28,7 @@ function normalizePost(post: Partial<FeedPost>): FeedPost | null {
     id: post.id,
     slug: post.slug,
     source: "instagram",
-    permalink: post.permalink ?? "",
+    permalink: safeHttpsUrl(post.permalink),
     caption: post.caption ?? "",
     title: post.title ?? "",
     excerpt: post.excerpt ?? "",

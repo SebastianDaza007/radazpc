@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -60,6 +62,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PRICES_CSV_URL: ${{ secrets.PRICES_CSV_URL }}
           PRICES_SHEET_ID: ${{ secrets.PRICES_SHEET_ID }}
           PRICES_SHEET_GID: ${{ secrets.PRICES_SHEET_GID }}
         run: npm run cf:deploy

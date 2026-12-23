@@ -38,6 +38,7 @@ function useTween(target: number): number {
 export default function Quote() {
   const { quote, toggle, branchIndex, setBranchIndex, branch } = useQuote();
   const animated = useTween(quote.hi);
+  const isUsdOnly = quote.lo === 0 && quote.hi === 0 && Boolean(quote.usdText);
   const isRange = quote.lo !== quote.hi || quote.open;
   const message = buildQuoteMessage(quote);
 
@@ -77,12 +78,12 @@ export default function Quote() {
           <div className="quote-total">
             <span className="lbl">Total estimado</span>
             <div className="big" aria-hidden="true">
-              {isRange ? quote.rangeText : formatMoney(animated)}
+              {isUsdOnly ? quote.usdText : isRange ? quote.rangeText : formatMoney(animated)}
             </div>
             <p className="sr-only" aria-live="polite">
-              {quote.lines.length ? `Total estimado: ${quote.rangeText}` : "Sin servicios elegidos"}
+              {quote.lines.length ? `Total estimado: ${quote.totalText}` : "Sin servicios elegidos"}
             </p>
-            <div className="usd">{quote.usd ? `+ US$ ${quote.usd} de licencias OEM (a confirmar)` : ""}</div>
+            <div className="usd">{!isUsdOnly && quote.usdText ? `+ ${quote.usdText} (a confirmar)` : ""}</div>
             <div className="field">
               <label htmlFor="quote-branch">Sucursal para enviar la consulta</label>
               <select id="quote-branch" value={branchIndex} onChange={(e) => setBranchIndex(Number(e.target.value))}>
@@ -106,7 +107,7 @@ export default function Quote() {
           <span>
             {quote.lines.length} {quote.lines.length === 1 ? "servicio elegido" : "servicios elegidos"}
           </span>
-          <b>{quote.rangeText}</b>
+          <b>{quote.totalText}</b>
         </a>
       )}
     </>

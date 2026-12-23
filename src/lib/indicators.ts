@@ -53,16 +53,22 @@ function configuredSource(): IndicatorSource | null {
   return sheetsSource(sheetId, resolveTabs(process.env.INDICATORS_SHEET_TABS, new Date()));
 }
 
-export async function getIndicators(): Promise<IndicatorsData | null> {
+async function loadCachedIndicators(): Promise<IndicatorsData> {
   "use cache";
-  cacheLife({ stale: 300, revalidate: 900, expire: 86400 });
-
   const source = configuredSource();
-  if (!source) return null;
+  if (!source) throw new Error("INDICATORS_UNCONFIGURED");
+  const data = buildIndicators(await source.load());
+  cacheLife({ stale: 0, revalidate: 900, expire: 86400 });
+  return data;
+}
+
+export async function getIndicators(): Promise<IndicatorsData | null> {
   try {
-    return buildIndicators(await source.load());
+    return await loadCachedIndicators();
   } catch (error) {
-    console.error("[indicators] no se pudo leer la fuente", error instanceof Error ? error.name : "Error");
+    if (!(error instanceof Error && error.message === "INDICATORS_UNCONFIGURED")) {
+      console.error("[indicators] no se pudo leer la fuente", error instanceof Error ? error.name : "Error");
+    }
     return null;
   }
 }

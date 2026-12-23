@@ -13,8 +13,9 @@ export default function Contact() {
   const [type, setType] = useState(equipment[0]);
   const [message, setMessage] = useState("");
 
+  const trimmedName = name.trim();
   const text = [
-    `Hola ${site.name}, soy ${name.trim() || "(mi nombre)"}.`,
+    trimmedName ? `Hola ${site.name}, soy ${trimmedName}.` : `Hola ${site.name},`,
     `Tengo: ${type}.`,
     message.trim() ? `Consulta: ${message.trim()}` : "Quiero hacer una consulta.",
   ].join("\n");
@@ -33,7 +34,7 @@ export default function Contact() {
         <form onSubmit={(e) => e.preventDefault()} className="grid gap-4">
           <div className="field-row">
             <label htmlFor="c-name">Tu nombre</label>
-            <input id="c-name" autoComplete="name" placeholder="Ej: Martina" value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="c-name" autoComplete="name" maxLength={100} placeholder="Ej: Martina" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="field-row">
             <label htmlFor="c-type">Tipo de equipo</label>
@@ -55,7 +56,7 @@ export default function Contact() {
           </div>
           <div className="field-row">
             <label htmlFor="c-msg">Qué necesitás o qué le pasa</label>
-            <textarea id="c-msg" placeholder="Ej: se calienta y hace mucho ruido cuando juego" value={message} onChange={(e) => setMessage(e.target.value)} />
+            <textarea id="c-msg" maxLength={1000} placeholder="Ej: se calienta y hace mucho ruido cuando juego" value={message} onChange={(e) => setMessage(e.target.value)} />
           </div>
           <a className="btn-lime" href={whatsappUrl(branch, text)} target="_blank" rel="noopener noreferrer">
             Abrir WhatsApp con mi consulta

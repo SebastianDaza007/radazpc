@@ -104,7 +104,7 @@ Dominio: los Custom Domains requieren que `radazpc.com` esté como zona en Cloud
 
 ### Despliegue automático desde `dev` (GitHub Actions)
 
-El workflow `.github/workflows/deploy-dev.yml` se ejecuta automáticamente en cada `push` (o merge de PR) a `dev`, y también puede dispararse manualmente con `workflow_dispatch`. Nunca corre en `pull_request`. Antes de desplegar ejecuta `npm run lint`, `npx tsc --noEmit` y las verificaciones unitarias (`verify:prices`, `verify:indicators`, `verify:auth`, `verify:instagram`); si algún paso falla, aborta sin modificar producción.
+El workflow `.github/workflows/deploy-dev.yml` se ejecuta automáticamente en cada `push` (o merge de PR) a `dev`, y también puede dispararse manualmente con `workflow_dispatch`. Nunca corre en `pull_request`. Antes de desplegar ejecuta `npm run lint`, `npx next typegen`, `npx tsc --noEmit` y las verificaciones unitarias (`verify:prices`, `verify:indicators`, `verify:auth`, `verify:instagram`); si algún paso falla, aborta sin modificar producción.
 
 Después corre `npm run cf:deploy`: en CI no existe `.env.local`, por lo que `scripts/cf-deploy.mts` omite `--secrets-file` y **preserva** los secrets de runtime ya cargados en el Worker (`ADMIN_*`, `GOOGLE_SERVICE_ACCOUNT_*`, `INDICATORS_*`, `PRICES_*`), que permanecen únicamente en Cloudflare y no se suben a GitHub.
 

@@ -2,15 +2,16 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import type { FeedPost } from "@/lib/instagram";
+import { SOCIAL_LABELS, type FeedPost } from "@/lib/social";
 
 /**
  * Galería de una publicación (imagen, video-póster o carrusel de hasta 20 ítems).
- * Las copias son propias (WebP en R2); los videos enlazan al original de Instagram
+ * Las copias son propias (WebP en R2); los videos enlazan al original de la red social
  * porque en el sitio se guarda solo el póster.
  */
 export default function PostGallery({ post }: { post: FeedPost }) {
   const { items, permalink } = post;
+  const sourceLabel = SOCIAL_LABELS[post.source];
   const [index, setIndex] = useState(0);
   const current = items[Math.min(index, items.length - 1)];
   if (!current) return null;
@@ -54,7 +55,7 @@ export default function PostGallery({ post }: { post: FeedPost }) {
               <>
                 {" · "}
                 <a href={permalink} target="_blank" rel="noopener noreferrer">
-                  Ver en Instagram
+                  Ver en {sourceLabel}
                 </a>
               </>
             )}

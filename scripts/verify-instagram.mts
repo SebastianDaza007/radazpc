@@ -8,8 +8,8 @@ import {
   normalizeCaption,
   stripHashtags,
   type FeedPost,
-  type InstagramFeed,
-} from "../src/lib/instagram.ts";
+  type SocialFeed,
+} from "../src/lib/social.ts";
 import {
   draftFromIgMedia,
   finalizePost,
@@ -17,15 +17,16 @@ import {
   uniquePostSlug,
   type IgMedia,
   type StoredAsset,
-} from "../src/lib/instagram.build.ts";
+} from "../src/lib/social.build.ts";
+import { pickInstagramAccount } from "./lib/instagram-graph.mts";
 
 // --- Caption helpers -------------------------------------------------------
 assert.equal(normalizeCaption("  Hola  \r\n\r\n\r\nmundo  \r\n"), "Hola\n\nmundo");
 assert.equal(normalizeCaption("Sin cambios\r\nlínea 2"), "Sin cambios\nlínea 2");
 assert.equal(stripHashtags("Mantenimiento #PC #armado_gamer listo"), "Mantenimiento listo");
 assert.equal(deriveTitle("Limpieza completa de PC\n\nDetalles del trabajo"), "Limpieza completa de PC");
-assert.equal(deriveTitle("#mantenimiento #gamer"), "Publicación de Instagram");
-assert.equal(deriveTitle("   "), "Publicación de Instagram");
+assert.equal(deriveTitle("#mantenimiento #gamer", "Publicación de Instagram"), "Publicación de Instagram");
+assert.equal(deriveTitle("   "), "Publicación");
 const longTitle = deriveTitle("Armado de PC gamer con RTX y monitor 144Hz para juegos competitivos en Salta");
 assert.ok(longTitle.endsWith("…") && longTitle.length <= 70, `título recortado: ${longTitle}`);
 assert.equal(deriveExcerpt("Título\n\nTexto con #hashtag y más detalles"), "Texto con y más detalles");
@@ -48,6 +49,7 @@ const image: IgMedia = {
   alt_text: "PC armada con luces",
 };
 const dImg = draftFromIgMedia(image);
+assert.equal(dImg.source, "instagram");
 assert.equal(dImg.mediaType, "IMAGE");
 assert.equal(dImg.assets.length, 1);
 assert.equal(dImg.assets[0].downloadUrl, image.media_url);
@@ -108,6 +110,7 @@ const stored = new Map<string, StoredAsset>([
 const taken = new Set<string>();
 const post = finalizePost(dAlbum, stored, { takenSlugs: taken, brandName: "Radaz PC" });
 assert.ok(post, "se arma la publicación con al menos la portada");
+assert.equal(post.source, "instagram");
 assert.equal(post.title, "Carrusel de trabajos");
 assert.equal(post.excerpt, "Texto del carrusel");
 assert.equal(post.slug, "carrusel-de-trabajos");
@@ -145,9 +148,24 @@ assert.deepEqual(sorted.map((p) => p.id), ["new", "old", "none"]);
 
 // --- Versioned feed -------------------------------------------------------
 const raw = await readFile(new URL("../data/instagram/posts.json", import.meta.url), "utf8");
-const feed = JSON.parse(raw) as InstagramFeed;
+const feed = JSON.parse(raw) as SocialFeed;
 assert.ok(Array.isArray(feed.posts), "data/instagram/posts.json debe tener posts[]");
 assert.ok(feed.updatedAt === null || typeof feed.updatedAt === "string");
-assert.equal(new Set(feed.posts.map((p) => p.slug)).size, feed.posts.length, "slugs únicos en el feed");
+assert.equal(new Set(feed.posts.map((p) => p.slug)).size, feed.posts.length, "slugs únicos en instagram");
+for (const item of feed.posts) {
+  assert.equal(item.source, "instagram", "source correcto en instagram");
+  assert.ok(item.cover && typeof item.cover.src === "string", "cada publicación tiene portada");
+}
+
+// --- Instagram account picker ---------------------------------------------
+assert.deepEqual(
+  pickInstagramAccount([
+    { id: "1", username: "otra" },
+    { id: "2", username: "radazpc" },
+  ]),
+  { id: "2", username: "radazpc" },
+);
+assert.deepEqual(pickInstagramAccount([{ id: "3", username: "otra" }]), { id: "3", username: "otra" });
+assert.equal(pickInstagramAccount([]), undefined);
 
 console.log("verify-instagram: ok");

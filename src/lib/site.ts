@@ -8,7 +8,5 @@ export const site = {
   social: {
     instagram: "https://www.instagram.com/radazpc",
     facebook: "https://www.facebook.com/radazpc",
-    threads: "https://www.threads.com/@radazpc",
-    tiktok: "https://www.tiktok.com/@radazpc",
   },
 } as const;

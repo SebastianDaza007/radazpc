@@ -3,7 +3,8 @@ import Link from "next/link";
 import Footer from "@/components/Footer";
 import PostCard from "@/components/PostCard";
 import SiteHeader from "@/components/SiteHeader";
-import { getAllPosts } from "@/lib/instagram-feed";
+import { getAllPosts } from "@/lib/social-feed";
+import { FEED_MAX_POSTS } from "@/lib/social";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default function PublicacionesPage() {
-  const posts = getAllPosts();
+  const posts = getAllPosts().slice(0, FEED_MAX_POSTS);
 
   return (
     <>
@@ -26,8 +27,8 @@ export default function PublicacionesPage() {
           <p className="eyebrow">Instagram</p>
           <h1 className="display mt-4 text-3xl sm:text-5xl">Publicaciones de {site.name}</h1>
           <p className="mt-4 max-w-[60ch] text-mist/70">
-            Copia de lo que publicamos en Instagram para consultar desde el sitio: trabajos reales, procesos de
-            mantenimiento, armados y novedades de nuestras sucursales en Salta. Cada publicación enlaza a su original.
+            Copia de lo que publicamos en Instagram para consultar sin cuenta desde el sitio: trabajos reales, procesos
+            de mantenimiento, armados y novedades de nuestras sucursales en Salta. Cada publicación enlaza a su original.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
             <a href={site.social.instagram} target="_blank" rel="noopener noreferrer" className="btn-lime">

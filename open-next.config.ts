@@ -6,7 +6,7 @@ import doQueue from "@opennextjs/cloudflare/overrides/queue/do-queue";
 /**
  * Config de OpenNext para Cloudflare Workers.
  * Cache incremental en R2 + cola en Durable Objects para que `"use cache"` y
- * `cacheLife` (precios, indicadores, feed de Instagram) renueven en producción.
+ * `cacheLife` (precios, indicadores, feed social) renueven en producción.
  */
 export default defineCloudflareConfig({
   incrementalCache: withRegionalCache(r2IncrementalCache, { mode: "long-lived" }),

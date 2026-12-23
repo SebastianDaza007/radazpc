@@ -8,6 +8,7 @@ export type Attempts = { fails: number; until: number };
 const FREE_ATTEMPTS = 3;
 const BASE_WAIT_MS = 5_000;
 const MAX_WAIT_MS = 15 * 60_000;
+const MAX_STORE_ENTRIES = 500;
 
 const store = new Map<string, Attempts>();
 
@@ -31,6 +32,15 @@ export function secondsLeft(a: Attempts, now: number): number {
 }
 
 export function recordFailure(key: string, base: Attempts, now: number): Attempts {
+  if (store.size >= MAX_STORE_ENTRIES && !store.has(key)) {
+    for (const [entryKey, entry] of store) {
+      if (entry.until <= now) store.delete(entryKey);
+    }
+    if (store.size >= MAX_STORE_ENTRIES) {
+      const oldest = store.keys().next().value;
+      if (oldest !== undefined) store.delete(oldest);
+    }
+  }
   const fails = base.fails + 1;
   const next = { fails, until: now + waitAfter(fails) };
   store.set(key, next);
@@ -51,6 +61,12 @@ export function decodeCookie(value: string | undefined): Attempts {
 }
 
 export function clientKey(headers: { get(name: string): string | null }): string {
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || headers.get("x-real-ip")?.trim() || "unknown";
+  // En Cloudflare Workers el cliente no puede falsificar CF-Connecting-IP.
+  // X-Forwarded-For se usa solo como respaldo en desarrollo; el último valor es el agregado por el proxy.
+  const cloudflareIp = headers.get("cf-connecting-ip")?.trim();
+  if (cloudflareIp) return cloudflareIp;
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+  return forwarded || "unknown";
 }

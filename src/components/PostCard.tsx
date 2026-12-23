@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { formatPostDate, type FeedPost } from "@/lib/instagram";
+import { formatPostDate, type FeedPost } from "@/lib/social";
 
 function MediaBadge({ post }: { post: FeedPost }) {
   if (post.mediaType === "CAROUSEL_ALBUM") {
@@ -17,6 +17,7 @@ function MediaBadge({ post }: { post: FeedPost }) {
 /** Tarjeta de una publicación de Instagram; enlaza a su copia propia en el sitio. */
 export default function PostCard({ post }: { post: FeedPost }) {
   const date = formatPostDate(post.publishedAt);
+
   return (
     <article className="post-card">
       <Link href={`/publicaciones/${post.slug}`} className="post-card-link">

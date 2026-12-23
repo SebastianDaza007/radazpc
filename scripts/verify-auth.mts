@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import {
+  buildServiceAccountJwt,
+  googleServiceAccountConfigured,
+  normalizePrivateKeyPem,
+  SHEETS_READONLY_SCOPE,
+} from "../src/lib/google-auth.ts";
+import { quoteSheetRange } from "../src/lib/sheets.ts";
+import {
   adminPathConfigured,
   adminPathMatches,
   authConfigured,
@@ -66,8 +73,58 @@ try {
   const nextToken = sessionToken(now);
   process.env.ADMIN_SESSION_SECRET = "rotated-test-secret".repeat(6);
   assert.equal(tokenMatches(nextToken, now), false);
+
+  // Google Service Account WebCrypto RS256 JWT + range quoting (ephemeral RSA keypair, no real secrets)
+  delete process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+  delete process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY;
+  assert.equal(googleServiceAccountConfigured(), false);
+  assert.equal(normalizePrivateKeyPem('"-----BEGIN PRIVATE KEY-----\\nABC\\n-----END PRIVATE KEY-----"'), "-----BEGIN PRIVATE KEY-----\nABC\n-----END PRIVATE KEY-----");
+  assert.equal(quoteSheetRange("RP-05-26"), "'RP-05-26'");
+  assert.equal(quoteSheetRange("Abril '26"), "'Abril ''26'");
+
+  const pair = await globalThis.crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = Buffer.from(await globalThis.crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
+  const wrapped = pkcs8.match(/.{1,64}/g)!.join("\\n");
+  const pemEnv = `"-----BEGIN PRIVATE KEY-----\\n${wrapped}\\n-----END PRIVATE KEY-----"`;
+  process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL = "test-bot@example.iam.gserviceaccount.com";
+  process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY = pemEnv;
+  assert.equal(googleServiceAccountConfigured(), true);
+
+  const iat = 1800000000;
+  const jwt = await buildServiceAccountJwt({
+    email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+    privateKeyPem: pemEnv,
+    scope: SHEETS_READONLY_SCOPE,
+    nowSeconds: iat,
+  });
+  const parts = jwt.split(".");
+  assert.equal(parts.length, 3);
+  const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  assert.equal(payload.iss, process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
+  assert.equal(payload.scope, SHEETS_READONLY_SCOPE);
+  assert.equal(payload.aud, "https://oauth2.googleapis.com/token");
+  assert.equal(payload.iat, iat);
+  assert.equal(payload.exp, iat + 3600);
+  const sigOk = await globalThis.crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    pair.publicKey,
+    Buffer.from(parts[2], "base64url"),
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+  );
+  assert.equal(sigOk, true, "JWT RS256 signature must verify with the public key");
 } finally {
-  for (const key of ["ADMIN_USERNAME", "ADMIN_PASSWORD_HASH", "ADMIN_SESSION_SECRET", "ADMIN_PATH"]) {
+  for (const key of [
+    "ADMIN_USERNAME",
+    "ADMIN_PASSWORD_HASH",
+    "ADMIN_SESSION_SECRET",
+    "ADMIN_PATH",
+    "GOOGLE_SERVICE_ACCOUNT_EMAIL",
+    "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY",
+  ]) {
     if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
   }
 }

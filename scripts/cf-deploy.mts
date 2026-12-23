@@ -22,6 +22,8 @@ const RUNTIME_SECRETS = [
   "ADMIN_PASSWORD_HASH",
   "ADMIN_SESSION_SECRET",
   "ADMIN_PATH",
+  "GOOGLE_SERVICE_ACCOUNT_EMAIL",
+  "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY",
 ];
 
 function run(args: string[], env: NodeJS.ProcessEnv = process.env): void {

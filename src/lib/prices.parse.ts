@@ -150,7 +150,7 @@ function parseServiceList(rows: string[][], meta: Record<string, GroupMeta>): Pr
     "ensamble-overclock-y-undervolt": "Ensamble, overclock y undervolt",
   };
   for (const row of rows) {
-    const description = (row[0] ?? "").trim();
+    const description = (row[0] ?? "").trim().replace(/\bwidows\b/gi, "Windows");
     const key = slugify(description);
     if (!key) continue;
     const rawPrice = (row[1] ?? "").trim();

@@ -102,6 +102,27 @@ npm run cf:deploy                  # build + caché R2 + deploy al Worker
 
 Dominio: los Custom Domains requieren que `radazpc.com` esté como zona en Cloudflare. Se recomienda además configurar en Cloudflare una Redirect Rule (`www.radazpc.com` → `radazpc.com`, 301) y una regla de WAF Rate Limiting sobre `/acceso/*`.
 
+### Despliegue automático desde `dev` (GitHub Actions)
+
+El workflow `.github/workflows/deploy-dev.yml` se ejecuta automáticamente en cada `push` (o merge de PR) a `dev`, y también puede dispararse manualmente con `workflow_dispatch`. Nunca corre en `pull_request`. Antes de desplegar ejecuta `npm run lint`, `npx tsc --noEmit` y las verificaciones unitarias (`verify:prices`, `verify:indicators`, `verify:auth`, `verify:instagram`); si algún paso falla, aborta sin modificar producción.
+
+Después corre `npm run cf:deploy`: en CI no existe `.env.local`, por lo que `scripts/cf-deploy.mts` omite `--secrets-file` y **preserva** los secrets de runtime ya cargados en el Worker (`ADMIN_*`, `GOOGLE_SERVICE_ACCOUNT_*`, `INDICATORS_*`, `PRICES_*`), que permanecen únicamente en Cloudflare y no se suben a GitHub.
+
+Secrets a configurar en GitHub (`Settings > Secrets and variables > Actions`):
+
+- Obligatorios: `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`.
+- Opcionales (solo para el build inicial de precios; si se omiten, el build usa el respaldo y el Worker renueva con sus secrets de runtime): `PRICES_SHEET_ID` y `PRICES_SHEET_GID`.
+
+Permisos mínimos para el Custom API Token en Cloudflare (alcance acotado a la cuenta y a la zona `radazpc.com`):
+
+- `Account` → `Workers Scripts` → `Edit`
+- `Account` → `Workers R2 Storage` → `Edit`
+- `Account` → `Account Settings` → `Read`
+- `Zone` → `Workers Routes` → `Edit`
+- `Zone` → `Zone` → `Read`
+- `Zone` → `DNS` → `Edit`
+- `User` → `User Details` → `Read`
+
 ## Verificación
 
 ```sh

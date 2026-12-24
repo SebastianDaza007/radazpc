@@ -10,15 +10,14 @@ import { readSheetCsv } from "./sheets.ts";
  */
 export async function getPrices(): Promise<PriceCatalog> {
   "use cache";
+  // Keep expire >= 300 unconditionally: with cacheComponents, expire < 300 turns "/" into a
+  // postponed PPR route whose compressed resumeDataCache fails/hangs on OpenNext Cloudflare 1.20.20.
+  cacheLife({ stale: 300, revalidate: 600, expire: 86400 });
 
   const url = process.env.PRICES_CSV_URL;
   const sheetId = process.env.PRICES_SHEET_ID;
   const gid = process.env.PRICES_SHEET_GID;
-  if (!url && !(sheetId && gid)) {
-    // expire < 300 keeps missing-env fallback out of static CI prerenders and retries fast at runtime.
-    cacheLife({ stale: 30, revalidate: 30, expire: 60 });
-    return FALLBACK_CATALOG;
-  }
+  if (!url && !(sheetId && gid)) return FALLBACK_CATALOG;
   try {
     const csv = url
       ? await (async () => {
@@ -27,12 +26,9 @@ export async function getPrices(): Promise<PriceCatalog> {
           return res.text();
         })()
       : await readSheetCsv(sheetId!, gid!);
-    const catalog = parsePricesCsv(csv, GROUP_META);
-    cacheLife({ stale: 300, revalidate: 600, expire: 86400 });
-    return catalog;
+    return parsePricesCsv(csv, GROUP_META);
   } catch (error) {
     console.error("[prices] no se pudo actualizar; usando catálogo de respaldo", error instanceof Error ? error.name : "Error");
-    cacheLife({ stale: 30, revalidate: 30, expire: 60 });
     return FALLBACK_CATALOG;
   }
 }
